@@ -204,12 +204,17 @@ describe.skipIf(!PG)('местен сървър без Docker', () => {
 
   it('спрян ток и паднала база: поръчките остават, сървърът се оправя сам', async () => {
     const before = (await owner.get('/api/admin/orders')).json.length;
-    // 1. Убива се само базата.
-    const pid = Number(readFileSync(join(srv.dir, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
+    // 1. Убива се само базата. Старите връзки може да отговорят още миг, затова се гледа и новият процес.
+    const pgPid = () => Number(readFileSync(join(srv.dir, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
+    const pid = pgPid();
     process.kill(pid, 'SIGKILL');
-    await until('базата да тръгне сама', async () => { const r = await owner.get('/api/admin/orders'); return r.status === 200 && r.json.length === before; }, 60_000).catch((e) => { throw new Error(`${e.message}\n${srv.log.slice(-3000)}`); });
+    await until('базата да тръгне сама', async () => {
+      if (pgPid() === pid) return false;
+      const r = await owner.get('/api/admin/orders');
+      return r.status === 200 && r.json.length === before;
+    }, 90_000).catch((e) => { throw new Error(`${e.message}\n${srv.log.slice(-3000)}`); });
     // 2. Убива се всичко, без ред.
-    const pid2 = Number(readFileSync(join(srv.dir, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
+    const pid2 = pgPid();
     process.kill(pid2, 'SIGKILL');
     await srv.kill();
     await srv.start();
