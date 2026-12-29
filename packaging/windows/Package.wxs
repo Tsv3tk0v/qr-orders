@@ -11,7 +11,6 @@
 
     <Icon Id="qr.ico" SourceFile="qr.ico" />
     <Property Id="ARPPRODUCTICON" Value="qr.ico" />
-    <Property Id="ARPNOMODIFY" Value="1" />
 
     <StandardDirectory Id="ProgramFiles64Folder"><Directory Id="INSTALLFOLDER" Name="QR Orders" /></StandardDirectory>
     <StandardDirectory Id="CommonAppDataFolder">
