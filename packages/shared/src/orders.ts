@@ -22,9 +22,18 @@ export function nextStatus(action: KitchenAction, current: OrderStatus): OrderSt
   return current === 'ready' ? 'accepted' : 'pending';
 }
 
-/** QR (реш. 3): ново кодче на всеки 30 с; важат текущото и предишното. */
-export const QR_PERIOD_SECONDS = 30;
+/** QR (реш. 3, 26): на колко секунди се сменя кодът — по обект; важат текущият и предишният. */
+export const QR_PERIODS = [30, 60, 120, 300] as const;
+export type QrPeriod = (typeof QR_PERIODS)[number];
+export const QR_PERIOD_DEFAULT: QrPeriod = 60;
+
+/** Време за поръчване след сканиране (реш. 26): от сканирането до „Изпрати поръчката“, по обект. */
+export const ORDER_WINDOW = { defaultMinutes: 2, minMinutes: 1, maxMinutes: 30, /** Толкова закъснение на мрежата се прощава. */ graceSeconds: 5 };
+/** Сесията живее поне толкова, за да може клиентът да следи и откаже поръчката си. */
 export const SESSION_MINUTES = 20;
+
+export const KIOSK_THEMES = ['light', 'tiles'] as const;
+export type KioskTheme = (typeof KIOSK_THEMES)[number];
 
 /** Код за следене: без лесни за бъркане знаци (0/O, 1/I/L). */
 export const PUBLIC_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -35,7 +44,8 @@ export function formatPublicCode(raw: string): string {
 /** Лимити за една поръчка. */
 export const ORDER_LIMITS = { maxLines: 30, maxQty: 20, noteLength: 120 };
 
-export type DeviceKind = 'kitchen' | 'board' | 'kiosk';
+export const DEVICE_KINDS = ['kiosk', 'kitchen', 'board'] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
 // --- Табло (реш. 23) -------------------------------------------------------------
 

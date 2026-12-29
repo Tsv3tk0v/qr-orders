@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createPool } from './pool';
 
-const MIGRATIONS_DIR = fileURLToPath(new URL('../../../../db/migrations', import.meta.url));
+const MIGRATIONS_DIR = process.env.QR_MIGRATIONS_DIR ?? fileURLToPath(new URL('../../../../db/migrations', import.meta.url));
 
 /** Пуска нови .sql файлове по ред на името, всеки в отделна транзакция. */
 export async function migrate(connectionString: string, log: (m: string) => void = () => {}): Promise<string[]> {
@@ -40,7 +40,7 @@ export async function migrate(connectionString: string, log: (m: string) => void
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (/[\\/]migrate\.ts$/.test(process.argv[1] ?? '')) {
   const { env } = await import('../config');
   const applied = await migrate(env.migrationDatabaseUrl, console.log);
   console.log(applied.length ? `Готово: ${applied.length} миграции.` : 'Няма нови миграции.');

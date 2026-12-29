@@ -8,9 +8,10 @@ export const PAIRING_MINUTES = 15;
 export interface Device {
   id: string; locationId: string; kind: DeviceKind; name: string;
   pairedAt: Date | null; lastSeenAt: Date | null; revokedAt: Date | null; pairingExpiresAt: Date | null;
+  appVersion: string | null;
 }
 const COLS = `id, location_id AS "locationId", kind, name, paired_at AS "pairedAt", last_seen_at AS "lastSeenAt",
-  revoked_at AS "revokedAt", pairing_expires_at AS "pairingExpiresAt"`;
+  revoked_at AS "revokedAt", pairing_expires_at AS "pairingExpiresAt", app_version AS "appVersion"`;
 
 const codeHash = (businessId: string, code: string) => sha256(`pair:${businessId}:${code}`);
 
@@ -54,6 +55,33 @@ export async function pairDevice(tx: Tx, businessId: string, code: string, locat
        AND ($3::uuid IS NULL OR location_id = $3)
      RETURNING ${COLS}`, [codeHash(businessId, code), sha256(token), locationId]);
   return rows[0] ? { device: rows[0], token } : null;
+}
+
+/** ПИН на обекта: с него таблет в мрежата избира ролята си (само местен вариант, реш. 25). */
+export const newTabletPin = () => String(randomInt(100_000, 1_000_000));
+
+/**
+ * Таблетът сам избира роля. Ако вече е свързан, сменя ролята си — редът в списъка остава същият,
+ * старият му токен спира да важи.
+ */
+export async function claimDevice(tx: Tx, businessId: string, locationId: string,
+  input: { kind: DeviceKind; label: string; currentToken?: string }): Promise<{ device: Device; token: string }> {
+  const token = newToken();
+  const current = input.currentToken ? await deviceByToken(tx, input.currentToken) : null;
+  const { rows: taken } = await tx.query<{ name: string }>(
+    'SELECT name FROM devices WHERE location_id = $1 AND kind = $2 AND revoked_at IS NULL AND id IS DISTINCT FROM $3',
+    [locationId, input.kind, current?.id ?? null]);
+  let n = 1;
+  while (taken.some((d) => d.name === `${input.label} ${n}`)) n++;
+  const name = `${input.label} ${n}`;
+  const { rows } = current
+    ? await tx.query<Device>(
+      `UPDATE devices SET kind = $2, name = $3, token_hash = $4, paired_at = now(), last_seen_at = now()
+       WHERE id = $1 RETURNING ${COLS}`, [current.id, input.kind, current.kind === input.kind ? current.name : name, sha256(token)])
+    : await tx.query<Device>(
+      `INSERT INTO devices (business_id, location_id, kind, name, token_hash, paired_at, last_seen_at)
+       VALUES ($1, $2, $3, $4, $5, now(), now()) RETURNING ${COLS}`, [businessId, locationId, input.kind, name, sha256(token)]);
+  return { device: rows[0]!, token };
 }
 
 export async function deviceByToken(tx: Tx, token: string): Promise<Device | null> {

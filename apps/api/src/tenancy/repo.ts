@@ -1,6 +1,6 @@
 import {
   businessHostname, isValidSlug, locationHostname, normalizeHostname, RESERVED_SLUGS,
-  type Locale, type PaymentMode, type Theme,
+  type KioskTheme, type Locale, type PaymentMode, type Theme,
 } from '@qr/shared';
 import { withScope, type Db, type Tx } from '../db/pool';
 
@@ -30,6 +30,11 @@ export interface Location {
   paymentMode: PaymentMode;
   orderResetHour: number;
   prepMinutesEstimate: number;
+  qrPeriodSeconds: number;
+  orderWindowMinutes: number;
+  kioskTheme: KioskTheme;
+  /** Включен ли е изборът на роля от самия таблет (местен вариант). */
+  roleSelect: boolean;
 }
 
 const BUSINESS_COLS = `id, slug, name, status, default_locale AS "defaultLocale", theme, brand,
@@ -38,7 +43,8 @@ const LOCATION_COLS = `id, business_id AS "businessId", slug, name, status, time
   qr_enabled AS "qrEnabled", kiosk_enabled AS "kioskEnabled",
   qr_auto_accept AS "qrAutoAccept", kiosk_auto_accept AS "kioskAutoAccept",
   payment_mode AS "paymentMode", order_reset_hour AS "orderResetHour",
-  prep_minutes_estimate AS "prepMinutesEstimate"`;
+  prep_minutes_estimate AS "prepMinutesEstimate", qr_period_seconds AS "qrPeriodSeconds",
+  order_window_minutes AS "orderWindowMinutes", kiosk_theme AS "kioskTheme", tablet_pin IS NOT NULL AS "roleSelect"`;
 
 export class ValidationError extends Error {}
 

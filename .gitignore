@@ -11,3 +11,5 @@ apps/web/dist/
 backups/
 data/
 server.env
+dist-msi/
+dist-local/

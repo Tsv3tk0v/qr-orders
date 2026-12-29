@@ -54,7 +54,7 @@ export async function opsRoutes(app: FastifyInstance) {
        o.customer_hash IS NOT NULL AS "canBlock",
        (SELECT coalesce(sum(qty), 0)::int FROM order_items WHERE order_id = o.id) AS "itemCount"
      FROM orders o
-     WHERE ($1::date IS NULL OR o.business_day = $1) AND ($2::uuid IS NULL OR o.location_id = $2)
+     WHERE ($1::date IS NULL OR o.business_day = $1) AND ($2::uuid IS NULL OR o.location_id = $2) AND NOT o.is_test
      ORDER BY o.created_at DESC LIMIT 500`, [req.query.day ?? null, req.query.locationId ?? null])).rows));
 
   // --- Черен списък (само HMAC, без лични данни) ---
@@ -126,12 +126,12 @@ export async function reportSummary(tx: Tx, from: string, to: string, locationId
        round(avg(extract(epoch FROM ready_at - accepted_at) / 60) FILTER (WHERE ready_at IS NOT NULL))::int
          AS "avgPrepMinutes",
        count(*) FILTER (WHERE channel = 'kiosk')::int AS kiosk
-     FROM orders WHERE business_day BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR location_id = $3)
+     FROM orders WHERE business_day BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR location_id = $3) AND NOT is_test
      GROUP BY business_day ORDER BY business_day`, [from, to, locationId])).rows;
   const topItems = (await tx.query(
     `SELECT oi.name, sum(oi.qty)::int AS qty, sum(oi.line_cents)::int AS "revenueCents"
      FROM order_items oi JOIN orders o ON o.id = oi.order_id
-     WHERE o.business_day BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR o.location_id = $3) AND o.status = 'collected'
+     WHERE o.business_day BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR o.location_id = $3) AND o.status = 'collected' AND NOT o.is_test
      GROUP BY oi.name ORDER BY qty DESC LIMIT 10`, [from, to, locationId])).rows;
   return { days, topItems };
 }

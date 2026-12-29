@@ -1,5 +1,5 @@
 import cookie from '@fastify/cookie';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import { can, DEFAULT_BRAND, normalizeHostname, permissionsOf, platformHostname, type Permission } from '@qr/shared';
 import type { Db } from '../db/pool';
 import { AuthError, getSession, type Meta, type Realm, type SessionUser } from '../auth/service';
@@ -18,6 +18,10 @@ import { opsRoutes } from './routes/ops';
 import { setupRoutes } from './routes/setup';
 import { mediaRoutes } from './routes/media';
 import { OrderError } from '../orders/repo';
+import { helperRoutes } from './routes/helper';
+import { PrintService } from '../print/service';
+import { cleanNonce } from '../local/discovery';
+import type { NativeHost } from '../local/host';
 
 export interface AppDeps {
   db: Db;
@@ -31,13 +35,15 @@ export interface AppDeps {
   setupCode?: string;
   /** Офлайн режим: един бизнес, адрес по IP, без домейн и без интернет. */
   localMode?: boolean;
+  /** Местният сървър (Windows), ако приложението работи в него: архиви, намиране, помощник (реш. 24). */
+  native?: NativeHost;
   /** Множител на лимитите за заявки (тестовете идват от един IP). */
   rateLimitScale?: number;
   /** false само за локална разработка по http. */
   secureCookies: boolean;
   /** Брой проксита пред приложението (за истинския IP). */
   trustProxy?: boolean;
-  logger?: boolean;
+  logger?: FastifyServerOptions['logger'];
 }
 
 /** Контекстът на заявката, определен от хоста. */
@@ -53,6 +59,7 @@ declare module 'fastify' {
   }
   interface FastifyInstance {
     deps: AppDeps;
+    printing: PrintService;
   }
 }
 
@@ -83,16 +90,18 @@ export function requireAuth(permission?: Permission) {
   };
 }
 
-/** preHandler: сесия, която още чака 2FA. */
-export async function requirePendingSession(req: FastifyRequest) {
+/** preHandler: сесия на какъвто и да е етап (напр. още чака 2FA). */
+export async function requireSession(req: FastifyRequest) {
   if (!req.session) throw new AuthError('unauthenticated', 401);
 }
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? false });
+  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? false,
+    disableRequestLogging: Boolean(deps.native) });
   app.decorate('deps', deps);
+  app.decorate('printing', new PrintService(deps.db, deps.native?.windowsPrinters));
   app.decorateRequest('tenant', null as never);
   app.decorateRequest('realm', null as never);
   app.decorateRequest('session', null);
@@ -101,7 +110,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const adminHost = platformHostname(deps.baseDomain);
 
   app.addHook('onRequest', async (req, reply) => {
-    if (req.url === '/api/health' || req.url.startsWith('/api/internal/') || req.url.startsWith('/assets/')) return;
+    if (req.url === '/api/health' || req.url.startsWith('/api/discover') || req.url.startsWith('/api/internal/') || req.url.startsWith('/assets/')) return;
     const host = normalizeHostname(req.headers.host ?? '');
 
     // Защита от CSRF: заявките, които променят, трябва да идват от същия хост.
@@ -161,6 +170,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/api/health', async () => ({ ok: true }));
 
+  /** Таблетите намират местния сървър оттук, когато UDP не минава (реш. 25). В облака го няма. */
+  app.get<{ Querystring: { nonce?: string } }>('/api/discover', async (req, reply) => {
+    if (!deps.native) return reply.code(404).send({ error: 'not_found' });
+    return deps.native.discover(cleanNonce(req.query.nonce));
+  });
+
   /** Caddy пита тук, преди да издаде сертификат за поддомейн (on-demand TLS). */
   app.get<{ Querystring: { domain?: string } }>('/api/internal/tls-check', async (req, reply) => {
     const domain = normalizeHostname(req.query.domain ?? '');
@@ -174,13 +189,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/context', async (req) => {
     const t = req.tenant;
     if (t.kind === 'platform') return { kind: 'platform', localMode: Boolean(deps.localMode) };
+    const local = Boolean(deps.localMode);
     const { business: b, location: l } = t;
     return {
-      kind: 'business',
+      kind: 'business', localMode: local, native: Boolean(deps.native),
       business: { slug: b.slug, name: b.name, theme: b.theme, defaultLocale: b.defaultLocale,
         enabledLocales: b.enabledLocales, currency: b.currency, brand: { ...DEFAULT_BRAND, ...b.brand } },
       location: l && { slug: l.slug, name: l.name, qrEnabled: l.qrEnabled, kioskEnabled: l.kioskEnabled,
-        prepMinutes: l.prepMinutesEstimate },
+        prepMinutes: l.prepMinutesEstimate, orderWindowMinutes: l.orderWindowMinutes, roleSelect: local && l.roleSelect },
     };
   });
 
@@ -189,7 +205,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!s) throw new AuthError('unauthenticated', 401);
     return {
       stage: s.stage,
-      user: { id: s.user.id, email: s.user.email, name: s.user.name, role: s.user.role },
+      user: { id: s.user.id, email: s.user.email, name: s.user.name, role: s.user.role, totpEnabled: s.user.totpEnabled },
       permissions: s.stage === 'active' ? permissionsOf(s.user.role) : [],
     };
   });
@@ -205,6 +221,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(publicRoutes, { prefix: '/api' });
   await app.register(deviceRoutes, { prefix: '/api/device' });
   await app.register(opsRoutes, { prefix: '/api/admin' });
+  if (deps.localMode) await app.register(helperRoutes, { prefix: '/api/helper' });
   await app.register(setupRoutes, { prefix: '/api/setup' });
   await app.register(mediaRoutes);
   await app.register(menuRoutes, { prefix: '/api/admin/menu' });

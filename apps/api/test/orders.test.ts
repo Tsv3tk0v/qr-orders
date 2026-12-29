@@ -55,13 +55,16 @@ async function customer(host: string, locationId: string) {
 describe('въртящ се QR', () => {
   it('важат текущият и предишният прозорец, само за своя обект', () => {
     const t = 1_700_000_000_000;
-    const tok = qrToken(SECRET, 'loc-a', t);
-    expect(verifyQrToken(SECRET, 'loc-a', tok, t)).toBe(true);
-    expect(verifyQrToken(SECRET, 'loc-a', tok, t + 30_000)).toBe(true);
-    expect(verifyQrToken(SECRET, 'loc-a', tok, t + 60_000)).toBe(false);
-    expect(verifyQrToken(SECRET, 'loc-b', tok, t)).toBe(false);
-    expect(verifyQrToken('друга-тайна', 'loc-a', tok, t)).toBe(false);
-    expect(verifyQrToken(SECRET, 'loc-a', 'боклук', t)).toBe(false);
+    for (const period of [30, 60, 300]) {
+      const at = Math.floor(t / 1000 / period) * period * 1000;
+      const tok = qrToken(SECRET, 'loc-a', period, at);
+      expect(verifyQrToken(SECRET, 'loc-a', tok, period, at)).toBe(true);
+      expect(verifyQrToken(SECRET, 'loc-a', tok, period, at + period * 2000 - 1)).toBe(true);
+      expect(verifyQrToken(SECRET, 'loc-a', tok, period, at + period * 2000)).toBe(false);
+      expect(verifyQrToken(SECRET, 'loc-b', tok, period, at)).toBe(false);
+      expect(verifyQrToken('друга-тайна', 'loc-a', tok, period, at)).toBe(false);
+      expect(verifyQrToken(SECRET, 'loc-a', 'боклук', period, at)).toBe(false);
+    }
   });
 });
 
@@ -158,9 +161,60 @@ describe('поръчка от телефона', () => {
   });
 });
 
+describe('време за поръчване след сканиране (реш. 26)', () => {
+  it('по подразбиране 2 минути; след това поръчка не минава, но статусът и отказът — да', async () => {
+    const s = await shop();
+    const cust = await customer(s.host, s.loc.id);
+    const info = (await cust.get('/api/session')).json();
+    expect(info).toMatchObject({ active: true, canOrder: true });
+    const left = new Date(info.orderUntil).getTime() - Date.now();
+    expect(left).toBeGreaterThan(110_000);
+    expect(left).toBeLessThanOrEqual(121_000);
+    expect((await cust.post('/api/orders', { lines: [{ itemId: s.ayran.id, qty: 1 }] })).statusCode).toBe(201);
+
+    const late = await customer(s.host, s.loc.id);
+    const expire = () => withScope(db, { businessId: s.business.id }, (tx) =>
+      tx.query(`UPDATE customer_sessions SET order_until = now() - interval '6 seconds'`));
+    await expire();
+    expect((await late.get('/api/session')).json()).toMatchObject({ active: true, canOrder: false });
+    const r = await late.post('/api/orders', { lines: [{ itemId: s.ayran.id, qty: 1 }] });
+    expect([r.statusCode, r.json().error]).toEqual([401, 'session_expired']);
+    // Вече изпратената поръчка още може да се откаже.
+    expect((await cust.post('/api/orders/cancel')).statusCode).toBe(200);
+  });
+
+  it('времето и валидността на QR са настройки на обекта', async () => {
+    const s = await shop();
+    const url = `/api/admin/settings/locations/${s.loc.id}`;
+    expect((await s.client.patch(url, { orderWindowMinutes: 31 })).statusCode).toBe(400);
+    expect((await s.client.patch(url, { qrPeriodSeconds: 45 })).statusCode).toBe(400);
+    expect((await s.client.patch(url, { orderWindowMinutes: 10, qrPeriodSeconds: 300, kioskTheme: 'tiles' })).json())
+      .toMatchObject({ orderWindowMinutes: 10, qrPeriodSeconds: 300, kioskTheme: 'tiles' });
+    const qr = (await s.board.client.get('/api/device/qr')).json();
+    expect(qr.period).toBe(300);
+    const cust = new Client(app, s.host);
+    expect((await cust.post('/api/session', { qrToken: qr.url.split('/q/')[1] })).statusCode).toBe(200);
+    const info = (await cust.get('/api/session')).json();
+    expect(new Date(info.orderUntil).getTime() - Date.now()).toBeGreaterThan(590_000);
+    expect((await s.kiosk.client.get('/api/device/me')).json().location.kioskTheme).toBe('tiles');
+  });
+});
+
 describe('киоск, табло, устройства', () => {
+  it('бележката като картинка: ESC/POS растер с нож, без кодова таблица', async () => {
+    const s = await shop();
+    const r = (await s.kiosk.client.post('/api/device/kiosk/orders', { lines: [{ itemId: s.ayran.id, qty: 1 }] })).json();
+    const b = Buffer.from(r.ticket.escposBase64, 'base64');
+    expect([...b.subarray(0, 10)]).toEqual([0x1b, 0x40, 0x1d, 0x76, 0x30, 0, 72, 0, 200, 0]);
+    expect([...b.subarray(-4)]).toEqual([0x1d, 0x56, 0x42, 0]);
+    // В облака ролята не се избира от таблета.
+    expect((await new Client(app, s.host).post('/api/device/claim', { kind: 'kiosk', pin: '123456', label: 'Киоск' })).statusCode).toBe(404);
+    expect((await new Client(app, s.host).get('/api/discover')).statusCode).toBe(404);
+  });
+
   it('киоск поръчката се приема сама и има бележка', async () => {
     const s = await shop();
+    await s.client.patch(`/api/admin/settings/locations/${s.loc.id}`, { printerMode: 'text' });
     const r = await s.kiosk.client.post('/api/device/kiosk/orders', { locale: 'bg',
       lines: [{ itemId: s.doner.id, qty: 1, removed: [s.onion.id] }] });
     expect(r.statusCode).toBe(201);
@@ -171,7 +225,7 @@ describe('киоск, табло, устройства', () => {
     expect(bytes.includes(Buffer.from(`/o/${order.publicCode}`))).toBe(true);
     expect(bytes.includes(Buffer.from(toCp866('- без Лук')))).toBe(true);
 
-    const reprint = await s.kitchen.client.get(`/api/device/orders/${order.id}/ticket`);
+    const reprint = await s.kitchen.client.post(`/api/device/orders/${order.id}/ticket`);
     expect(reprint.statusCode).toBe(200);
     // Само киоскът поръчва от името на обекта.
     expect((await s.kitchen.client.post('/api/device/kiosk/orders', { lines: [{ itemId: s.ayran.id, qty: 1 }] }))
@@ -307,7 +361,7 @@ describe('инсталация', () => {
     expect([201, 409]).toContain(first.statusCode); // 409, ако друг тест вече е създал админ
     expect((await p.post('/api/setup', { code: 'TEST-SETUP', email: 'x@b.bg', password: 'дълга-парола-1' })).statusCode)
       .toBe(409);
-    expect((await p.get('/api/setup/status')).json()).toEqual({ needsSetup: false, localMode: false });
+    expect((await p.get('/api/setup/status')).json()).toMatchObject({ needsSetup: false, localMode: false, native: false });
     // Настройката не е достъпна на поддомейн на бизнес.
     const { host } = await loggedIn(app, db);
     expect((await new Client(app, host).get('/api/setup/status')).statusCode).toBe(404);

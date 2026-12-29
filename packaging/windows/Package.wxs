@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSI на местния вариант (реш. 24): сървър, база и помощна програма в един файл. Строи се от build.ps1 (WiX 5). -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="QR поръчки" Manufacturer="QR Orders" Version="$(var.Version)" Language="1026" Codepage="1251"
+           UpgradeCode="E1E26207-1758-46DE-9198-FCF76376AC62" Scope="perMachine" Compressed="yes" InstallerVersion="500">
+    <SummaryInformation Codepage="1251" Description="QR поръчки: сървър за киоск, кухня и табло" />
+    <MajorUpgrade DowngradeErrorMessage="Вече е инсталирана по-нова версия на QR поръчки." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="Installed OR (VersionNT64 &gt;= 603)" Message="QR поръчки работи на Windows 10 или 11, 64-bit." />
+
+    <Icon Id="qr.ico" SourceFile="qr.ico" />
+    <Property Id="ARPPRODUCTICON" Value="qr.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder"><Directory Id="INSTALLFOLDER" Name="QR Orders" /></StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="QR Orders">
+        <Directory Id="PUBLICFOLDER" Name="public" />
+        <Directory Id="IMPORTFOLDER" Name="import" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder"><Directory Id="MENUFOLDER" Name="QR поръчки" /></StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!-- Програмата -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.Stage)\**"><Exclude Files="$(var.Stage)\QrOrders.exe" /></Files>
+    </ComponentGroup>
+
+    <!-- Услугата: тръгва с Windows, преди някой да е влязъл; работи с малко права (LocalService). -->
+    <Component Id="Service" Directory="INSTALLFOLDER" Guid="A4C9B9FA-1968-4534-BABA-9A3B496E07EB">
+      <File Id="QrOrdersExe" Source="$(var.Stage)\QrOrders.exe" KeyPath="yes">
+        <Shortcut Id="MenuHelper" Directory="MENUFOLDER" Name="QR поръчки – Помощник" Icon="qr.ico" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="MenuReset" Directory="MENUFOLDER" Name="QR поръчки – нова парола" Arguments="reset" Icon="qr.ico" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="DesktopHelper" Directory="DesktopFolder" Name="QR поръчки" Icon="qr.ico" WorkingDirectory="INSTALLFOLDER" />
+      </File>
+      <RemoveFolder Id="RemoveMenu" Directory="MENUFOLDER" On="uninstall" />
+      <ServiceInstall Id="QrService" Name="QrOrders" DisplayName="QR поръчки" Type="ownProcess" Start="auto" ErrorControl="normal"
+                      Description="Сървър за поръчки: киоск, кухня и табло. Ако спре, таблетите спират да работят."
+                      Account="NT AUTHORITY\LocalService" Arguments="service" Vital="yes">
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="QrControl" Name="QrOrders" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      <!-- Правилото е за програмата, не за порт: важи и ако 80 е зает, и за автоматичното намиране (UDP).
+           Мрежата на обекта често е отбелязана като „обществена“, затова важи за всички профили. -->
+      <fw:FirewallException Id="QrFirewall" Name="QR Orders" Description="Таблетите се свързват със сървъра за поръчки"
+                            Program="[INSTALLFOLDER]node.exe" Profile="all" Scope="any" />
+    </Component>
+
+    <!-- Данните остават при премахване и обновяване. SDDL: SY = системата, BA = администратори, LS = услугата, BU = потребители. -->
+    <Component Id="DataFolder" Directory="DATAFOLDER" Guid="1FB644A1-C688-4012-84E7-15A612BEA095" KeyPath="yes" Permanent="yes">
+      <CreateFolder><PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LS)" /></CreateFolder>
+    </Component>
+    <Component Id="PublicFolder" Directory="PUBLICFOLDER" Guid="B8107857-F1C1-4D9F-A134-09B4B093B516" KeyPath="yes" Permanent="yes">
+      <CreateFolder><PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LS)(A;OICI;0x1200a9;;;BU)" /></CreateFolder>
+    </Component>
+    <Component Id="ImportFolder" Directory="IMPORTFOLDER" Guid="9430CE09-3FA8-442D-A24C-AAE664CFCC64" KeyPath="yes" Permanent="yes">
+      <CreateFolder><PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LS)(A;OICI;0x1301bf;;;BU)" /></CreateFolder>
+    </Component>
+
+    <Feature Id="Main" Title="QR поръчки" AllowAbsent="no">
+      <ComponentGroupRef Id="AppFiles" /><ComponentRef Id="Service" />
+      <ComponentRef Id="DataFolder" /><ComponentRef Id="PublicFolder" /><ComponentRef Id="ImportFolder" />
+    </Feature>
+
+    <!-- Напред → Инсталирай → Готово (с отваряне на „Помощник“). Без избор на папка и без лиценз. -->
+    <WixVariable Id="WixUIBannerBmp" Value="banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="dialog.bmp" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10" Condition="NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenHelper" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Отвори „Помощник“ и довърши настройката" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="OpenHelper" FileRef="QrOrdersExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+  </Package>
+</Wix>

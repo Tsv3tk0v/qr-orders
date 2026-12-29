@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { LOCALES, ORDER_LIMITS, SESSION_MINUTES, type Locale } from '@qr/shared';
+import { LOCALES, ORDER_LIMITS, type Locale } from '@qr/shared';
 import { withScope } from '../../db/pool';
 import { AuthError } from '../../auth/service';
 import { verifyQrToken } from '../../orders/qr';
@@ -21,7 +21,7 @@ export const lineSchema = {
   } },
 };
 
-const CS = 'cs';   // клиентска сесия (20 мин)
+const CS = 'cs';   // клиентска сесия
 const CID = 'cid'; // браузър — за неявявания и черен списък (само като HMAC)
 
 /** Клиентът: сесия от QR, поръчка, статус на живо. Без вход. */
@@ -53,27 +53,27 @@ export async function publicRoutes(app: FastifyInstance) {
     return withScope(db, { businessId: bid(req) }, (tx) => orders.getCustomerSession(tx, token));
   };
 
-  /** Сканиран QR → нова сесия за 20 минути. */
+  /** Сканиран QR → нова сесия; за поръчка има `orderWindowMinutes` (реш. 26). */
   app.post<{ Body: { qrToken: string } }>('/session', { schema: { body: {
     type: 'object', required: ['qrToken'], properties: { qrToken: { type: 'string', maxLength: 64 } } } } },
   async (req, reply) => {
     const t = tenant(req);
     if (!t.location) throw new AuthError('location_required', 400);
     if (!sessionLimiter.allow(req.ip)) throw new AuthError('rate_limited', 429);
-    if (!verifyQrToken(qrSecret, t.location.id, req.body.qrToken)) throw new AuthError('qr_expired', 410);
+    if (!verifyQrToken(qrSecret, t.location.id, req.body.qrToken, t.location.qrPeriodSeconds)) throw new AuthError('qr_expired', 410);
     if (!t.location.qrEnabled) throw new AuthError('qr_disabled', 409);
     const hash = customerId(req, reply);
     const s = await withScope(db, { businessId: t.business.id }, (tx) =>
-      orders.createCustomerSession(tx, t.business.id, t.location!.id, hash));
-    reply.setCookie(CS, s.token, { ...cookieOpts, maxAge: SESSION_MINUTES * 60 });
-    return { expiresAt: s.expiresAt };
+      orders.createCustomerSession(tx, t.business.id, t.location!.id, hash, t.location!.orderWindowMinutes));
+    reply.setCookie(CS, s.token, { ...cookieOpts, maxAge: s.sessionMinutes * 60 });
+    return { orderUntil: s.orderUntil };
   });
 
   app.get('/session', async (req) => {
     const s = await session(req);
     if (!s) return { active: false };
     const order = await withScope(db, { businessId: bid(req) }, (tx) => orders.sessionActiveOrder(tx, s.id));
-    return { active: true, expiresAt: s.expiresAt, order: order && { publicCode: order.publicCode, status: order.status } };
+    return { active: true, canOrder: s.canOrder, orderUntil: s.orderUntil, now: new Date(), order: order && { publicCode: order.publicCode, status: order.status } };
   });
 
   app.post<{ Body: { lines: orders.LineInput[]; note?: string; locale?: Locale } }>('/orders', { schema: { body: {
@@ -82,7 +82,7 @@ export async function publicRoutes(app: FastifyInstance) {
       locale: { type: 'string', enum: [...LOCALES] } } } } },
   async (req, reply) => {
     const s = await session(req);
-    if (!s) throw new AuthError('session_expired', 401);
+    if (!s || !s.canOrder) throw new AuthError('session_expired', 401);
     if (!orderLimiter.allow(req.ip)) throw new AuthError('rate_limited', 429);
     const order = await withScope(db, { businessId: bid(req) }, (tx) => orders.createOrder(tx, {
       businessId: bid(req), locationId: s.locationId, channel: 'qr', lines: req.body.lines,

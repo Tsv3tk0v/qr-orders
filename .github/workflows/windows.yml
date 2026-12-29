@@ -1,0 +1,47 @@
+# MSI за Windows (реш. 24): строи го и го изпробва на истинска Windows машина — инсталация, поръчка, печат,
+# сривове, обновяване, поправка, премахване. От main резултатът отива в Releases.
+name: Windows MSI
+on:
+  push:
+    branches: ['**']
+    paths: ['packaging/windows/**', 'apps/**', 'packages/**', 'db/**', 'pnpm-lock.yaml', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @qr/web build
+      - uses: actions/cache@v4
+        with: { path: dist-msi/cache, key: "win-deps-${{ hashFiles('packaging/windows/build.ps1') }}" }
+      - name: Строеж на две версии (втората е за проба на обновяването)
+        shell: pwsh
+        run: |
+          packaging/windows/build.ps1 -Version "1.0.${{ github.run_number }}"
+          packaging/windows/build.ps1 -Version "1.1.${{ github.run_number }}"
+      - name: Тестове на местния сървър с базата от инсталатора
+        shell: pwsh
+        env: { QR_SKIP_DB_SETUP: '1' }
+        run: |
+          $env:QR_PG_BIN = "$pwd\dist-msi\stage\pgsql\bin"
+          pnpm --filter @qr/api exec vitest run test/native.test.ts
+      - name: Пълен път на Windows
+        run: node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-1.0.${{ github.run_number }}.msi dist-msi/QR-Orders-1.1.${{ github.run_number }}.msi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qr-orders-msi
+          path: |
+            dist-msi/QR-Orders-1.0.${{ github.run_number }}.msi
+            support.txt
+          if-no-files-found: ignore

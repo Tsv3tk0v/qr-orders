@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto';
 import {
-  ACTIVE_STATUSES, BOARD_LIMITS, formatPublicCode, nextStatus, ORDER_LIMITS, PUBLIC_CODE_ALPHABET, SESSION_MINUTES,
+  ACTIVE_STATUSES, BOARD_LIMITS, formatPublicCode, nextStatus, ORDER_LIMITS, ORDER_WINDOW, PUBLIC_CODE_ALPHABET, SESSION_MINUTES,
   type BoardReadyMax, type BoardSnapshot, type I18nText, type KitchenAction, type Locale, type OrderChannel, type OrderStatus,
 } from '@qr/shared';
 import type { Tx } from '../db/pool';
@@ -19,22 +19,29 @@ export function customerHash(key: string, businessId: string, value: string): Bu
 // --- Клиентска сесия ---------------------------------------------------------
 
 export async function createCustomerSession(
-  tx: Tx, businessId: string, locationId: string, custHash: Buffer | null,
-): Promise<{ token: string; expiresAt: Date }> {
+  tx: Tx, businessId: string, locationId: string, custHash: Buffer | null, windowMinutes: number,
+): Promise<{ token: string; orderUntil: Date; sessionMinutes: number }> {
   const token = newToken();
-  const { rows } = await tx.query<{ expiresAt: Date }>(
-    `INSERT INTO customer_sessions (business_id, location_id, token_hash, customer_hash, expires_at)
-     VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5)) RETURNING expires_at AS "expiresAt"`,
-    [businessId, locationId, sha256(token), custHash, SESSION_MINUTES]);
-  return { token, expiresAt: rows[0]!.expiresAt };
+  const sessionMinutes = Math.max(SESSION_MINUTES, windowMinutes);
+  const { rows } = await tx.query<{ orderUntil: Date }>(
+    `INSERT INTO customer_sessions (business_id, location_id, token_hash, customer_hash, order_until, expires_at)
+     VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5), now() + make_interval(mins => $6))
+     RETURNING order_until AS "orderUntil"`,
+    [businessId, locationId, sha256(token), custHash, windowMinutes, sessionMinutes]);
+  return { token, orderUntil: rows[0]!.orderUntil, sessionMinutes };
 }
 
-export interface CustomerSession { id: string; locationId: string; customerHash: Buffer | null; expiresAt: Date }
+export interface CustomerSession {
+  id: string; locationId: string; customerHash: Buffer | null; expiresAt: Date;
+  /** До кога може да се поръча (реш. 26). */
+  orderUntil: Date; canOrder: boolean;
+}
 
 export async function getCustomerSession(tx: Tx, token: string): Promise<CustomerSession | null> {
   const { rows } = await tx.query<CustomerSession>(
-    `SELECT id, location_id AS "locationId", customer_hash AS "customerHash", expires_at AS "expiresAt"
-     FROM customer_sessions WHERE token_hash = $1 AND expires_at > now()`, [sha256(token)]);
+    `SELECT id, location_id AS "locationId", customer_hash AS "customerHash", expires_at AS "expiresAt",
+       order_until AS "orderUntil", order_until + make_interval(secs => $2) > now() AS "canOrder"
+     FROM customer_sessions WHERE token_hash = $1 AND expires_at > now()`, [sha256(token), ORDER_WINDOW.graceSeconds]);
   return rows[0] ?? null;
 }
 
@@ -163,6 +170,8 @@ export interface NewOrder {
   sessionId?: string;
   deviceId?: string;
   customerHash?: Buffer | null;
+  /** Проба от „Помощник“: приема се веднага и не влиза в отчетите. */
+  test?: boolean;
 }
 
 function randomCode(): string {
@@ -188,7 +197,7 @@ export async function createOrder(tx: Tx, o: NewOrder): Promise<OrderView> {
 
   const lines = await buildLines(tx, o.lines);
   const total = lines.reduce((s, l) => s + l.lineCents, 0);
-  const autoAccept = o.channel === 'kiosk' ? loc.kioskAutoAccept : loc.qrAutoAccept;
+  const autoAccept = o.test || (o.channel === 'kiosk' ? loc.kioskAutoAccept : loc.qrAutoAccept);
   const day = await tx.query<{ day: string }>(
     `SELECT ((now() AT TIME ZONE $1) - make_interval(hours => $2))::date::text AS day`,
     [loc.timezone, loc.orderResetHour]);
@@ -202,12 +211,12 @@ export async function createOrder(tx: Tx, o: NewOrder): Promise<OrderView> {
       await tx.query('SAVEPOINT code');
       const { rows } = await tx.query<{ id: string }>(
         `INSERT INTO orders (business_id, location_id, session_id, device_id, number, business_day, public_code,
-           channel, status, locale, total_cents, note, customer_hash, accepted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CASE WHEN $14 THEN now() END)
+           channel, status, locale, total_cents, note, customer_hash, accepted_at, is_test)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CASE WHEN $14 THEN now() END, $15)
          RETURNING id`,
         [o.businessId, o.locationId, o.sessionId ?? null, o.deviceId ?? null, num.rows[0]!.n, businessDay,
           randomCode(), o.channel, autoAccept ? 'accepted' : 'pending', o.locale,
-          total, o.note?.trim().slice(0, 200) || null, o.customerHash ?? null, autoAccept]);
+          total, o.note?.trim().slice(0, 200) || null, o.customerHash ?? null, autoAccept, o.test ?? false]);
       orderId = rows[0]!.id;
       break;
     } catch (err) {

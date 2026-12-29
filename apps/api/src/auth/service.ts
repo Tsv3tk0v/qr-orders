@@ -30,7 +30,7 @@ export interface Meta { ip?: string; userAgent?: string }
 export interface SessionUser {
   sessionId: string;
   stage: 'enroll_2fa' | 'verify_2fa' | 'active';
-  user: { id: string; businessId: string | null; email: string; name: string; role: Role };
+  user: { id: string; businessId: string | null; email: string; name: string; role: Role; totpEnabled: boolean };
 }
 
 // --- Журнал ----------------------------------------------------------------
@@ -89,7 +89,9 @@ export interface LoginResult { token: string; stage: SessionUser['stage'] }
 type Outcome = LoginResult | { error: string };
 
 /** Стъпка 1: имейл и парола. Създава сесия, която още чака 2FA. */
-export async function login(db: Db, realm: Realm, email: string, password: string, meta: Meta): Promise<LoginResult> {
+export async function login(db: Db, realm: Realm, email: string, password: string, meta: Meta,
+  /** Местен вариант: сървърът е в обекта, затова вторият фактор е по избор (реш. 25). */
+  secondFactor: 'required' | 'optional' = 'required'): Promise<LoginResult> {
   // Грешките при вход трябва да се запишат, затова не хвърляме в транзакцията.
   const outcome = await withScope(db, scopeOf(realm), async (tx): Promise<Outcome> => {
     const user = await findUserByEmail(tx, realm, email);
@@ -100,7 +102,11 @@ export async function login(db: Db, realm: Realm, email: string, password: strin
       await registerFailure(tx, user, realm, 'password', meta);
       return { error: 'invalid_credentials' }
     }
-    const stage = user.totpEnabled ? 'verify_2fa' : 'enroll_2fa';
+    const stage = user.totpEnabled ? 'verify_2fa' : secondFactor === 'optional' ? 'active' : 'enroll_2fa';
+    if (stage === 'active') {
+      await tx.query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
+      await audit(tx, realmBusinessId(realm), { action: 'auth.login', actorId: user.id, ip: meta.ip });
+    }
     const token = await createSession(tx, realm, user.id, stage, meta);
     return { token, stage }
   });
@@ -124,7 +130,7 @@ export async function getSession(db: Db, realm: Realm, token: string): Promise<S
   return withScope(db, scopeOf(realm), async (tx) => {
     const { rows } = await tx.query<SessionUser['user'] & { sessionId: string; stage: SessionUser['stage']; stale: boolean }>(
       `SELECT s.id AS "sessionId", s.stage, u.id, u.business_id AS "businessId", u.email, u.name, u.role,
-              s.last_seen_at < now() - interval '5 minutes' AS stale
+              u.totp_enabled AS "totpEnabled", s.last_seen_at < now() - interval '5 minutes' AS stale
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.business_id IS NOT DISTINCT FROM $2 AND u.active
          AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(mins => $3)`,
@@ -135,7 +141,7 @@ export async function getSession(db: Db, realm: Realm, token: string): Promise<S
     if (r.stale) await tx.query('UPDATE sessions SET last_seen_at = now() WHERE id = $1', [r.sessionId]);
     return {
       sessionId: r.sessionId, stage: r.stage,
-      user: { id: r.id, businessId: r.businessId, email: r.email, name: r.name, role: r.role },
+      user: { id: r.id, businessId: r.businessId, email: r.email, name: r.name, role: r.role, totpEnabled: r.totpEnabled },
     };
   });
 }
@@ -152,7 +158,7 @@ export const TOTP_ISSUER = 'QR поръчки';
 
 /** Генерира нова тайна (още не е включена) и връща данните за QR кода. */
 export async function startEnrollment(db: Db, realm: Realm, s: SessionUser, key: Buffer) {
-  if (s.stage !== 'enroll_2fa') throw new AuthError('wrong_stage', 409);
+  if (s.stage === 'verify_2fa') throw new AuthError('wrong_stage', 409); // 'active' = включва го по избор
   const secret = newTotpSecret();
   await withScope(db, scopeOf(realm), (tx) =>
     tx.query('UPDATE users SET totp_secret_enc = $2 WHERE id = $1 AND NOT totp_enabled',
@@ -167,14 +173,13 @@ export async function startEnrollment(db: Db, realm: Realm, s: SessionUser, key:
 export async function completeSecondFactor(
   db: Db, realm: Realm, s: SessionUser, code: string, key: Buffer, meta: Meta,
 ): Promise<LoginResult> {
-  if (s.stage === 'active') throw new AuthError('wrong_stage', 409);
   const outcome = await withScope(db, scopeOf(realm), async (tx): Promise<Outcome> => {
     const { rows } = await tx.query<UserRow>(`SELECT ${USER_COLS} FROM users WHERE id = $1 FOR UPDATE`, [s.user.id]);
     const user = rows[0];
     if (!user || !user.active) return { error: 'invalid_credentials' }
     if (isLocked(user)) return { error: 'locked' }
     if (!user.totpSecretEnc) return { error: 'enrollment_not_started' }
-    const enrolling = s.stage === 'enroll_2fa';
+    const enrolling = s.stage !== 'verify_2fa';
     if (enrolling === user.totpEnabled) return { error: 'wrong_stage' }
 
     const step = verifyTotp(decrypt(user.totpSecretEnc, key), code.trim(),

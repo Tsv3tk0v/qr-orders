@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { DEFAULT_BRAND, KITCHEN_ACTIONS, LOCALES, type KitchenAction, type Locale } from '@qr/shared';
+import { DEFAULT_BRAND, DEVICE_KINDS, KITCHEN_ACTIONS, LOCALES, type DeviceKind, type KitchenAction, type Locale } from '@qr/shared';
 import { withScope } from '../../db/pool';
 import { AuthError } from '../../auth/service';
-import { deviceByToken, pairDevice, type Device } from '../../devices/repo';
+import { claimDevice, deviceByToken, pairDevice, type Device } from '../../devices/repo';
+import { seen } from '../../devices/online';
 import * as orders from '../../orders/repo';
 import { locationChannel, openStream, orderChannel, publish } from '../../orders/events';
 import { qrSecondsLeft, qrToken } from '../../orders/qr';
-import { buildTicket } from '../../print/escpos';
+import { buildLocationTicket } from '../../print/ticket';
+import { BUILD } from '../../version';
 import { RateLimiter } from '../ratelimit';
 import { lineSchema } from './public';
 
@@ -18,8 +20,10 @@ declare module 'fastify' {
 
 /** Кухня, табло и киоск в обекта. Удостоверяват се със сдвоено устройство. */
 export async function deviceRoutes(app: FastifyInstance) {
-  const { db, qrSecret, secureCookies } = app.deps;
+  const { db, qrSecret, secureCookies, localMode } = app.deps;
   const pairLimiter = new RateLimiter(10, 10 * 60_000, app.deps.rateLimitScale);
+  // Общ лимит за ПИН-а: 6 цифри не се налучкват и ако опитите идват от много адреси.
+  const pinLimiter = new RateLimiter(40, 10 * 60_000, app.deps.rateLimitScale);
   app.decorateRequest('device', null);
 
   const tenant = (req: FastifyRequest) => {
@@ -38,6 +42,7 @@ export async function deviceRoutes(app: FastifyInstance) {
     if (hostLoc && hostLoc.id !== d.locationId) throw new AuthError('wrong_location', 403);
     if (kinds.length && !kinds.includes(d.kind)) throw new AuthError('forbidden', 403);
     req.device = d;
+    seen(d.id, req.ip);
   };
 
   app.post<{ Body: { code: string } }>('/pair', { schema: { body: { type: 'object', required: ['code'],
@@ -51,14 +56,49 @@ export async function deviceRoutes(app: FastifyInstance) {
     return r.device;
   });
 
+  /** Местен вариант: таблетът избира ролята си сам, с ПИН-а на обекта (реш. 25). */
+  app.post<{ Body: { kind: DeviceKind; pin: string; label: string } }>('/claim', { schema: { body: { type: 'object',
+    required: ['kind', 'pin', 'label'], additionalProperties: false, properties: {
+      kind: { type: 'string', enum: [...DEVICE_KINDS] }, pin: { type: 'string', pattern: '^[0-9]{6}$' },
+      label: { type: 'string', minLength: 1, maxLength: 40 } } } } }, async (req, reply) => {
+    const loc = tenant(req).location;
+    if (!localMode || !loc) throw new AuthError('not_found', 404);
+    if (!pairLimiter.allow(req.ip) || !pinLimiter.allow('pin')) throw new AuthError('rate_limited', 429);
+    const r = await withScope(db, { businessId: bid(req) }, async (tx) => {
+      const pin = (await tx.query<{ pin: string | null }>('SELECT tablet_pin AS pin FROM locations WHERE id = $1', [loc.id])).rows[0]?.pin;
+      if (!pin || pin !== req.body.pin) return null;
+      if (req.body.kind === 'kiosk') await tx.query('UPDATE locations SET kiosk_enabled = true WHERE id = $1', [loc.id]);
+      return claimDevice(tx, bid(req), loc.id, { kind: req.body.kind, label: req.body.label, currentToken: req.cookies[DT] });
+    });
+    if (!r) throw new AuthError('invalid_pin', 401);
+    reply.setCookie(DT, r.token, { path: '/', httpOnly: true, sameSite: 'lax', secure: secureCookies,
+      maxAge: 60 * 60 * 24 * 365 * 5 });
+    return r.device;
+  });
+
+  /**
+   * Таблетът се обажда на 30 с: така „Помощник“ знае, че е жив, а таблетът — че сървърът работи,
+   * дали има нова версия и дали принтерът има проблем.
+   */
+  app.get('/ping', { preHandler: requireDevice() }, async (req) => {
+    const version = /QROrders\/([0-9A-Za-z.]{1,20})/.exec(req.headers['user-agent'] ?? '')?.[1];
+    if (version && version !== req.device!.appVersion) {
+      await withScope(db, { businessId: bid(req) }, (tx) =>
+        tx.query('UPDATE devices SET app_version = $2 WHERE id = $1', [req.device!.id, version]));
+    }
+    const p = localMode ? app.printing.state.get(req.device!.locationId) : undefined;
+    return { build: BUILD, kind: req.device!.kind, printerError: p && !p.ok ? p.error : null };
+  });
+
   /** Всичко, което екранът трябва да знае: вид, обект, марка. */
   app.get('/me', { preHandler: requireDevice() }, (req) => withScope(db, { businessId: bid(req) }, async (tx) => {
     const l = (await tx.query(
       `SELECT l.id, l.slug, l.name, l.qr_enabled AS "qrEnabled", l.kiosk_enabled AS "kioskEnabled",
-         l.printer_host AS "printerHost", l.printer_port AS "printerPort", l.ticket_qr AS "ticketQr"
+         l.printer_host AS "printerHost", l.printer_port AS "printerPort", l.ticket_qr AS "ticketQr",
+         l.kiosk_theme AS "kioskTheme", l.qr_period_seconds AS "qrPeriodSeconds"
        FROM locations l WHERE l.id = $1`, [req.device!.locationId])).rows[0];
     const b = tenant(req).business;
-    return { device: req.device, location: l,
+    return { device: req.device, build: BUILD, localMode: Boolean(localMode), location: l,
       business: { name: b.name, theme: b.theme, defaultLocale: b.defaultLocale, enabledLocales: b.enabledLocales,
         brand: { ...DEFAULT_BRAND, ...b.brand } } };
   }));
@@ -71,9 +111,13 @@ export async function deviceRoutes(app: FastifyInstance) {
     openStream(req, reply, [locationChannel(d.locationId)], snap);
   });
 
-  /** Текущият QR адрес за таблото; сменя се на 30 с. */
-  app.get('/qr', { preHandler: requireDevice('board', 'kiosk') }, async (req) =>
-    ({ url: `${origin(req)}/q/${qrToken(qrSecret, req.device!.locationId)}`, secondsLeft: qrSecondsLeft() }));
+  /** Текущият QR адрес за таблото; сменя се по настройката на обекта. */
+  app.get('/qr', { preHandler: requireDevice('board', 'kiosk') }, async (req) => {
+    const period = await withScope(db, { businessId: bid(req) }, async (tx) => (await tx.query<{ p: number }>(
+      'SELECT qr_period_seconds AS p FROM locations WHERE id = $1', [req.device!.locationId])).rows[0]!.p);
+    return { url: `${origin(req)}/q/${qrToken(qrSecret, req.device!.locationId, period)}`,
+      secondsLeft: qrSecondsLeft(period), period };
+  });
 
   app.post<{ Params: { id: string; action: KitchenAction } }>('/orders/:id/:action', {
     preHandler: requireDevice('kitchen'),
@@ -89,21 +133,17 @@ export async function deviceRoutes(app: FastifyInstance) {
   });
 
   const ticketFor = (req: FastifyRequest, o: orders.OrderView) => withScope(db, { businessId: bid(req) }, async (tx) => {
-    const l = (await tx.query<{ name: string; ticketQr: boolean; printerHost: string | null; printerPort: number;
-      codepage: number }>(
-      `SELECT name, ticket_qr AS "ticketQr", printer_host AS "printerHost", printer_port AS "printerPort",
-         printer_codepage AS codepage FROM locations WHERE id = $1`, [o.locationId])).rows[0]!;
-    const bg = o.locale === 'bg';
-    const bytes = buildTicket({
-      businessName: tenant(req).business.name, locationName: l.name, number: o.number, createdAt: new Date(o.createdAt),
-      locale: o.locale, items: o.items, totalCents: o.totalCents,
-      statusUrl: l.ticketQr ? `${origin(req)}/o/${o.publicCode}` : undefined,
-      scanText: bg ? 'Сканирайте, за да следите поръчката си' : 'Scan to follow your order',
-      footer: bg ? 'Това не е фискален бон.' : 'This is not a fiscal receipt.',
-    }, l.codepage);
-    return { escposBase64: bytes.toString('base64'),
-      printer: l.printerHost ? { host: l.printerHost, port: l.printerPort } : null };
+    const { data, printer } = await buildLocationTicket(tx, tenant(req).business.name, o, `${origin(req)}/o/${o.publicCode}`);
+    return { data, printer };
   });
+
+  /** Местен вариант: печата сървърът. Облак: байтовете отиват до таблета, той е в мрежата на принтера. */
+  const printOrder = async (req: FastifyRequest, o: orders.OrderView) => {
+    const t = await ticketFor(req, o);
+    if (!localMode) return { ticket: { escposBase64: t.data.toString('base64'), printer: t.printer }, print: null };
+    const s = await app.printing.print(bid(req), o.locationId, t.data);
+    return { ticket: null, print: { ok: s.ok, error: s.error ?? null } };
+  };
 
   /** Киоск: поръчка без QR, приема се автоматично по настройка (реш. 5) + бележка. */
   app.post<{ Body: { lines: orders.LineInput[]; locale?: Locale } }>('/kiosk/orders', {
@@ -117,15 +157,15 @@ export async function deviceRoutes(app: FastifyInstance) {
       locale: req.body.locale ?? 'bg', deviceId: d.id,
     }));
     publish(locationChannel(d.locationId));
-    return reply.code(201).send({ order: o, ticket: await ticketFor(req, o) });
+    return reply.code(201).send({ order: o, ...await printOrder(req, o) });
   });
 
   /** Повторен печат от кухнята или киоска. */
-  app.get<{ Params: { id: string } }>('/orders/:id/ticket', { preHandler: requireDevice('kiosk', 'kitchen'),
+  app.post<{ Params: { id: string } }>('/orders/:id/ticket', { preHandler: requireDevice('kiosk', 'kitchen'),
     schema: { params: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } } } },
   async (req) => {
     const o = await withScope(db, { businessId: bid(req) }, (tx) => orders.getOrder(tx, req.params.id));
     if (o.locationId !== req.device!.locationId) throw new AuthError('not_found', 404);
-    return ticketFor(req, o);
+    return printOrder(req, o);
   });
 }

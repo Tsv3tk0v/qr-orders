@@ -21,7 +21,7 @@ describe('офлайн режим (без домейн)', () => {
   it('настройка на IP адрес → бизнес с киоск → поръчка от киоска', async () => {
     const ip = new Client(app, '192.168.1.20');
     expect((await ip.get('/api/context')).json()).toEqual({ kind: 'platform', localMode: true });
-    expect((await ip.get('/api/setup/status')).json()).toEqual({ needsSetup: true, localMode: true });
+    expect((await ip.get('/api/setup/status')).json()).toMatchObject({ needsSetup: true, localMode: true, needsCode: true });
     expect((await ip.post('/api/setup', { code: 'local-1234', email: 'boss@shop.bg', password: PASSWORD })).statusCode).toBe(400);
     const r = await ip.post('/api/setup', { code: 'local-1234', email: 'boss@shop.bg', password: PASSWORD, businessName: 'Дюнер Двор' });
     expect(r.statusCode).toBe(201);

@@ -9,7 +9,12 @@ export type Scope = { businessId: string } | { platform: true } | { anonymous: t
 
 export function createPool(connectionString: string): Db {
   if (isPgliteUrl(connectionString)) return createLitePool(connectionString);
-  return new pg.Pool({ connectionString, max: 10 });
+  const pool = new pg.Pool({ connectionString, max: 10 });
+  // Прекъсната свободна връзка (напр. рестарт на базата) не бива да спира целия сървър; пулът прави нова.
+  pool.on('error', (e) => console.error(`[база] прекъсната връзка: ${e.message}`));
+  // Същото за връзка, която в момента се ползва: заявката ѝ дава грешка, процесът остава.
+  pool.on('connect', (c) => c.on('error', () => {}));
+  return pool;
 }
 
 /**
