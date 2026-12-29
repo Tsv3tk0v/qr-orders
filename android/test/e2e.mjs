@@ -21,6 +21,7 @@ async function until(what, fn, ms = 60_000) {
   const end = Date.now() + ms; let last;
   while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch (e) { last = e; } await sleep(700); }
   shot('ne-dochakah');
+  console.log('--- сривове ---\n', sh('logcat -b crash -d').slice(-3500));
   console.log(sh('dumpsys activity activities | grep -E "ResumedActivity|mFocused" | head -5'), sh(`logcat -d -t 80 *:W | grep -iE "qrorders|chromium|AndroidRuntime" | tail -40`), texts().join(' | '));
   throw new Error(`не дочаках: ${what} ${last ?? ''}`);
 }
@@ -73,7 +74,7 @@ try {
   step('инсталиране; приложението само намира сървъра');
   adb('install', '-r', apk);
   const t0 = Date.now();
-  sh(`am start -n ${APP}/.MainActivity`);
+  console.log(sh(`am start -W -n ${APP}/.MainActivity`));
   await sleep(1500); shot('tarsi');
   const kiosk = await until('избор на роля', () => find(/^Киоск/), 90_000);
   console.log(`намери го за ${Math.round((Date.now() - t0) / 1000)} с`); shot('rolya');
