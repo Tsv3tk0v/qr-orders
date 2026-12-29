@@ -21,6 +21,7 @@ async function until(what, fn, ms = 60_000) {
   const end = Date.now() + ms; let last;
   while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch (e) { last = e; } await sleep(700); }
   shot('ne-dochakah');
+  console.log('--- кой какво пуска ---\n', sh('logcat -d -s ActivityTaskManager:I ActivityManager:I RoleService:* RoleControllerServiceImpl:* | grep -iE "START u0|qrorders|launcher|role|kill" | tail -45'));
   console.log('--- сривове ---\n', sh('logcat -b crash -d').slice(-3500));
   console.log(sh('dumpsys activity activities | grep -E "ResumedActivity|mFocused" | head -5'), sh(`logcat -d -t 80 *:W | grep -iE "qrorders|chromium|AndroidRuntime" | tail -40`), texts().join(' | '));
   throw new Error(`не дочаках: ${what} ${last ?? ''}`);
@@ -43,6 +44,7 @@ function dump() {
 }
 const texts = () => { try { return dump().map((n) => n.text); } catch { return []; } };
 const find = (re) => dump().find((n) => re.test(n.text));
+const inFront = () => /bg\.qrorders\.device/.test(sh('dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"'));
 const tap = (n) => sh(`input tap ${Math.round(n.x)} ${Math.round(n.y)}`);
 
 // --- Сървърът ---
@@ -90,16 +92,21 @@ try {
   await sleep(1500); shot('sled-pin');
 
   step('системните въпроси: начален екран (автостарт) и закачане');
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0, calm = 0; i < 14 && calm < 3; i++) {
     const seen = texts().join(' | ');
-    const choice = nodes.find((n) => /^QR (Orders|поръчки)/.test(n.text)); const set = nodes.find((n) => /^Set as default$/i.test(n.text));
-    const ok = nodes.find((n) => /^(Got it|OK|Turn on|Start|Pin)$/i.test(n.text));
-    console.log(seen.slice(0, 300));
-    if (set) { if (choice) { tap(choice); await sleep(600); } tap(set); shot('nachalen-ekran'); } else if (ok) { tap(ok); shot('zakachane'); } else if (/ROLE|home app/i.test(seen) === false) break;
+    console.log(seen.slice(0, 200));
+    const set = nodes.find((n) => /^Set as default$/i.test(n.text));
+    const ok = /App is pinned/.test(seen) && nodes.find((n) => /^Got it$/i.test(n.text));
+    if (set) {
+      calm = 0;
+      const mine = nodes.find((n) => /^QR (Orders|поръчки)$/.test(n.text)); if (mine) { tap(mine); await sleep(800); }
+      shot('nachalen-ekran'); tap(set);
+    } else if (ok) { calm = 0; shot('zakachane'); tap(ok); } else calm++;
     await sleep(2500);
   }
   const holder = sh('cmd role get-role-holders android.app.role.HOME').trim();
   if (holder !== APP) throw new Error(`не е начален екран: ${holder}`);
+  await until('приложението отпред', inFront, 25_000);
   await onlineSince('kiosk', Date.now()); shot('kiosk');
   const version = (await tablet('kiosk')).appVersion;
   if (!version) throw new Error('сървърът не вижда версията на приложението');
@@ -121,7 +128,7 @@ try {
   await until('Android да тръгне', () => sh('getprop sys.boot_completed').trim() === '1', 240_000);
   const booted = Date.now();
   await onlineSince('kiosk', booted); await sleep(3000); shot('sled-restart');
-  if (!/bg\.qrorders\.device/.test(sh('dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"'))) throw new Error('приложението не е отпред след рестарт');
+  if (!inFront()) throw new Error('приложението не е отпред след рестарт');
 
   step('сървърът е с нов адрес: таблетът го намира сам и остава свързан');
   await stop(); await sleep(3000); await start(8880);

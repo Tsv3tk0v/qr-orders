@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -144,15 +145,35 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_AUTOSTART) return
-        if (!autoStartGranted()) {
-            setHomeEnabled(false)
-            Toast.makeText(this, R.string.autostart_declined, Toast.LENGTH_LONG).show()
-        }
-        // При смяна на началния екран системата пуска за миг стария отгоре. Чакаме да се успокои,
-        // излизаме отпред и чак тогава закачаме екрана. Отделен Handler: другият се чисти при липса на връзка.
-        val later = Handler(Looper.getMainLooper())
-        later.postDelayed({ if (webShown && !isFinishing) comeToFront() }, 2500)
-        later.postDelayed({ if (webShown && !isFinishing) startKiosk() }, 4000)
+        // При смяна на началния екран системата пуска за миг стария отгоре, а и записва ролята със закъснение.
+        // Чакаме да се успокои, излизаме отпред и чак тогава закачаме екрана.
+        kiosk.postDelayed({
+            if (resultCode != RESULT_OK && !autoStartGranted()) {
+                setHomeEnabled(false)
+                Toast.makeText(this, R.string.autostart_declined, Toast.LENGTH_LONG).show()
+            }
+            if (webShown && !isFinishing) comeToFront()
+        }, 2500)
+        kiosk.postDelayed({ if (webShown && !isFinishing) startKiosk() }, 4000)
+    }
+
+    /** Отделно от `handler`, който се чисти при липса на връзка. */
+    private val kiosk = Handler(Looper.getMainLooper())
+    private var visible = false
+
+    override fun onStart() { super.onStart(); visible = true }
+
+    /** Нещо е закрило екрана (не ние и не бутонът за изключване): таблетът на място сам се връща отпред. */
+    override fun onStop() {
+        super.onStop()
+        visible = false
+        kiosk.postDelayed(::returnIfCovered, 1500)
+    }
+
+    private fun returnIfCovered() {
+        if (visible || !webShown || pin == null || isFinishing || isDestroyed || !autoStartGranted()) return
+        if (getSystemService(PowerManager::class.java)?.isInteractive == true) comeToFront()
+        kiosk.postDelayed(::returnIfCovered, 5000)
     }
 
     private fun comeToFront() {

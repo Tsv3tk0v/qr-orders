@@ -67,29 +67,30 @@ export class LocalPostgres {
     const opts = [`-p ${this.o.port}`, '-c listen_addresses=127.0.0.1', '-c shared_buffers=64MB', '-c max_connections=40',
       '-c timezone=UTC', '-c log_timezone=UTC', '-c logging_collector=off', "-c lc_messages=C"];
     if (process.platform !== 'win32') opts.push('-c unix_socket_directories=');
-    // Работеща база, която още не приема връзки, най-често се възстановява след спиране на тока: изчаква се.
-    for (const end = Date.now() + 60_000; await this.running();) {
-      if (await this.accepts()) return;
-      // Останал процес на друг порт — спира се и се пуска наново.
-      if (Date.now() > end) { await this.stop().catch(() => {}); break; }
-      await sleep(500);
+    // Вярваме само на истинска връзка: pg_ctl на Windows може да приеме стария postmaster.pid за готова база,
+    // а след срив нов опит може да завари предишния още да се възстановява.
+    for (const end = Date.now() + 120_000; ;) {
+      if (await this.comesUp(0)) return;
+      let error = 'не приема връзки';
+      const ok = await this.launch(opts).then(() => true, (e: Error) => { error = e.message; return false; });
+      if (await this.comesUp(ok ? 10_000 : 0)) return;
+      if (Date.now() > end) throw new Error(`Базата не тръгна (${error}): ${this.logTail()}`);
+      this.o.log(`базата още не е готова (${error}), опитвам пак`);
+      await sleep(2000);
     }
-    // След срив на Windows старите процеси на базата държат паметта ѝ още няколко секунди.
-    for (let left = 6; ; left--) {
-      try {
-        await this.launch(opts);
-        // pg_ctl на Windows може да приеме стария postmaster.pid за готова база. Вярваме само на истинска връзка.
-        for (const end = Date.now() + 60_000; !(await this.accepts());) {
-          if (Date.now() > end || !(await this.running())) throw new Error(`Базата не приема връзки: ${this.logTail()}`);
-          await sleep(300);
-        }
-        return;
-      } catch (e) {
-        if (!left) throw e;
-        this.o.log(`${(e as Error).message}. Опитвам пак.`);
-        await sleep(3000);
-      }
+  }
+
+  /** Чака, докато има жив процес на базата (напр. възстановява се след спиране на тока). `graceMs`: колко да чака, ако още не се вижда. */
+  private async comesUp(graceMs: number): Promise<boolean> {
+    let seen = Date.now();
+    for (const end = Date.now() + 60_000; Date.now() < end;) {
+      if (await this.accepts()) return true;
+      if (await this.running()) seen = Date.now(); else if (Date.now() - seen > graceMs) return false;
+      await sleep(300);
     }
+    // Жив, но не на нашия порт: останал от друга настройка.
+    await this.stop().catch(() => {});
+    return false;
   }
 
   private launch(opts: string[]) {
@@ -99,7 +100,7 @@ export class LocalPostgres {
         { windowsHide: true, stdio: 'ignore' });
       child.once('error', reject);
       child.once('exit', (code) => (code === 0 ? resolve()
-        : reject(new Error(`Базата не тръгна (код ${code}): ${this.logTail()}`))));
+        : reject(new Error(`pg_ctl: код ${code}`))));
     });
   }
 
