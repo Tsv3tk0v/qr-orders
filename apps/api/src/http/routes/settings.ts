@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
-  DEFAULT_BRAND, FONTS, LOCALES, THEMES, validateBrand, type BrandTokens, type Locale, type Theme,
+  BOARD_LIMITS, DEFAULT_BRAND, FONTS, LOCALES, THEMES, validateBrand, type BrandTokens, type Locale, type Theme,
 } from '@qr/shared';
 import { withScope } from '../../db/pool';
 import { AuthError, audit } from '../../auth/service';
@@ -21,12 +21,14 @@ interface LocationPatch {
   name?: string; status?: 'active' | 'inactive'; qrEnabled?: boolean; kioskEnabled?: boolean;
   qrAutoAccept?: boolean; kioskAutoAccept?: boolean; printerHost?: string | null; printerPort?: number;
   printerCodepage?: number; ticketQr?: boolean; prepMinutesEstimate?: number;
+  boardReadyMinutes?: number; boardReadyMax?: 3 | 6 | 9;
 }
 
 const LOC_COLS = `l.id, l.slug, l.name, l.status, l.qr_enabled AS "qrEnabled", l.kiosk_enabled AS "kioskEnabled",
   l.qr_auto_accept AS "qrAutoAccept", l.kiosk_auto_accept AS "kioskAutoAccept", l.payment_mode AS "paymentMode",
   l.printer_host AS "printerHost", l.printer_port AS "printerPort", l.printer_codepage AS "printerCodepage",
-  l.ticket_qr AS "ticketQr", l.prep_minutes_estimate AS "prepMinutesEstimate"`;
+  l.ticket_qr AS "ticketQr", l.prep_minutes_estimate AS "prepMinutesEstimate",
+  l.board_ready_minutes AS "boardReadyMinutes", l.board_ready_max AS "boardReadyMax"`;
 
 export class BrandError extends Error {
   constructor(public issues: ReturnType<typeof validateBrand>) { super('invalid_brand'); }
@@ -99,6 +101,8 @@ export async function settingsRoutes(app: FastifyInstance) {
       printerPort: { type: 'integer', minimum: 1, maximum: 65535 },
       printerCodepage: { type: 'integer', minimum: 0, maximum: 255 }, ticketQr: { type: 'boolean' },
       prepMinutesEstimate: { type: 'integer', minimum: 1, maximum: 180 },
+      boardReadyMinutes: { type: 'integer', minimum: 1, maximum: BOARD_LIMITS.readyMinutesMax },
+      boardReadyMax: { type: 'integer', enum: [...BOARD_LIMITS.readyMaxChoices] },
     } } } }, (req) => withScope(db, { businessId: bid(req) }, async (tx) => {
     const b = req.body;
     const { rows } = await tx.query(
@@ -107,11 +111,13 @@ export async function settingsRoutes(app: FastifyInstance) {
          qr_auto_accept = coalesce($6, qr_auto_accept), kiosk_auto_accept = coalesce($7, kiosk_auto_accept),
          printer_host = CASE WHEN $8 THEN nullif($9, '') ELSE printer_host END,
          printer_port = coalesce($10, printer_port), printer_codepage = coalesce($11, printer_codepage),
-         ticket_qr = coalesce($12, ticket_qr), prep_minutes_estimate = coalesce($13, prep_minutes_estimate)
+         ticket_qr = coalesce($12, ticket_qr), prep_minutes_estimate = coalesce($13, prep_minutes_estimate),
+         board_ready_minutes = coalesce($14, board_ready_minutes), board_ready_max = coalesce($15, board_ready_max)
        WHERE id = $1 RETURNING ${LOC_COLS}`,
       [req.params.id, b.name ?? null, b.status ?? null, b.qrEnabled ?? null, b.kioskEnabled ?? null,
         b.qrAutoAccept ?? null, b.kioskAutoAccept ?? null, b.printerHost !== undefined, b.printerHost ?? null,
-        b.printerPort ?? null, b.printerCodepage ?? null, b.ticketQr ?? null, b.prepMinutesEstimate ?? null]);
+        b.printerPort ?? null, b.printerCodepage ?? null, b.ticketQr ?? null, b.prepMinutesEstimate ?? null,
+        b.boardReadyMinutes ?? null, b.boardReadyMax ?? null]);
     if (!rows[0]) throw new AuthError('not_found', 404);
     await audit(tx, bid(req), { action: 'settings.location_updated', actorId: req.session!.user.id,
       targetType: 'location', targetId: req.params.id, data: { ...b }, ip: req.ip });

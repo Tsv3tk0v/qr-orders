@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { withScope, type Db } from '../src/db/pool';
+import type { BoardSnapshot } from '@qr/shared';
+import { boardSnapshot } from '../src/orders/repo';
 import { qrToken, verifyQrToken } from '../src/orders/qr';
 import { toCp866 } from '../src/print/escpos';
 import { dailyEmails, purge, sweep } from '../src/jobs';
@@ -195,7 +197,7 @@ describe('киоск, табло, устройства', () => {
     const s = await shop();
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as AddressInfo;
-    const events: { cooking: number[]; ready: number[] }[] = [];
+    const events: BoardSnapshot[] = [];
     const req = request({ host: '127.0.0.1', port, path: '/api/device/stream',
       headers: { host: s.host, cookie: s.board.client.cookie } });
     const done = new Promise<void>((resolve) => {
@@ -215,8 +217,48 @@ describe('киоск, табло, устройства', () => {
     await new Promise((r) => setTimeout(r, 100));
     await s.kiosk.client.post('/api/device/kiosk/orders', { lines: [{ itemId: s.ayran.id, qty: 1 }] });
     await done;
-    expect(events[0]).toEqual({ cooking: [], ready: [] });
-    expect(events[1]).toEqual({ cooking: [1], ready: [] });
+    expect(events[0]).toEqual({ cooking: [], ready: [], readyWindow: 60, readyMax: 3 });
+    expect(events[1]).toEqual({ cooking: [1], ready: [], readyWindow: 60, readyMax: 3 });
+  });
+});
+
+describe('табло (реш. 23)', () => {
+  it('готовият номер стои зададеното време; настройките са по обект', async () => {
+    const s = await shop();
+    const make = async () => (await s.kiosk.client.post('/api/device/kiosk/orders',
+      { lines: [{ itemId: s.ayran.id, qty: 1 }] })).json().order as { id: string; number: number };
+    const o1 = await make();
+    const o2 = await make();
+    const o3 = await make();
+    await s.kitchen.client.post(`/api/device/orders/${o1.id}/ready`);
+    await s.kitchen.client.post(`/api/device/orders/${o2.id}/ready`);
+    const snap = () => withScope(db, { businessId: s.business.id }, (tx) => boardSnapshot(tx, s.loc.id));
+
+    let b = await snap();
+    expect(b).toMatchObject({ readyWindow: 60, readyMax: 3, cooking: [o3.number] });
+    expect(b.ready.map((r) => r.n)).toEqual([o2.number, o1.number]);        // най-новият първо
+    expect(b.ready.every((r) => r.age >= 0 && r.age < 5)).toBe(true);
+
+    // По-стар от 1 минута: изчезва от таблото, а за кухнята остава „Готова“, докато не е „Взета“.
+    await withScope(db, { businessId: s.business.id }, (tx) =>
+      tx.query(`UPDATE orders SET ready_at = now() - interval '90 seconds' WHERE id = $1`, [o1.id]));
+    expect((await snap()).ready.map((r) => r.n)).toEqual([o2.number]);
+    expect((await s.client.get('/api/admin/orders')).json().find((o: { id: string }) => o.id === o1.id).status).toBe('ready');
+
+    // Админът разширява прозореца и лимита.
+    const r = await s.client.patch(`/api/admin/settings/locations/${s.loc.id}`, { boardReadyMinutes: 5, boardReadyMax: 6 });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ boardReadyMinutes: 5, boardReadyMax: 6 });
+    b = await snap();
+    expect(b).toMatchObject({ readyWindow: 300, readyMax: 6 });
+    expect(b.ready.map((x) => x.n)).toEqual([o2.number, o1.number]);
+    expect(b.ready[1]!.age).toBeGreaterThanOrEqual(90);
+
+    // Само допустими стойности.
+    const url = `/api/admin/settings/locations/${s.loc.id}`;
+    for (const bad of [{ boardReadyMax: 5 }, { boardReadyMax: 12 }, { boardReadyMinutes: 0 }, { boardReadyMinutes: 31 }]) {
+      expect((await s.client.patch(url, bad)).statusCode).toBe(400);
+    }
   });
 });
 

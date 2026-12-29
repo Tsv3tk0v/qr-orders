@@ -1,7 +1,7 @@
 import { createHmac, randomInt } from 'node:crypto';
 import {
-  ACTIVE_STATUSES, formatPublicCode, nextStatus, ORDER_LIMITS, PUBLIC_CODE_ALPHABET, SESSION_MINUTES,
-  type I18nText, type KitchenAction, type Locale, type OrderChannel, type OrderStatus,
+  ACTIVE_STATUSES, BOARD_LIMITS, formatPublicCode, nextStatus, ORDER_LIMITS, PUBLIC_CODE_ALPHABET, SESSION_MINUTES,
+  type BoardReadyMax, type BoardSnapshot, type I18nText, type KitchenAction, type Locale, type OrderChannel, type OrderStatus,
 } from '@qr/shared';
 import type { Tx } from '../db/pool';
 import { newToken, sha256 } from '../auth/crypto';
@@ -269,14 +269,26 @@ export async function kitchenSnapshot(tx: Tx, locationId: string) {
   return { orders: active.rows, now: new Date() };
 }
 
-/** Табло: само номера. „Готвят се“ = приети; „Готови“ = най-новите отгоре. */
-export async function boardSnapshot(tx: Tx, locationId: string) {
-  const { rows } = await tx.query<{ number: number; status: OrderStatus }>(
-    `SELECT number, status FROM orders WHERE location_id = $1 AND status IN ('accepted', 'ready')
-     ORDER BY CASE WHEN status = 'ready' THEN ready_at END DESC NULLS LAST, accepted_at DESC`, [locationId]);
+/**
+ * Табло: само номера (реш. 23). „Готвят се“ = приети, най-рано приетият първо.
+ * „Готови“ = само тези в прозореца за показване (по обект), най-новият първо.
+ * Лимитите и изтичането на времето се прилагат на екрана (`boardView`), за да не чака следващо събитие.
+ */
+export async function boardSnapshot(tx: Tx, locationId: string): Promise<BoardSnapshot> {
+  const loc = (await tx.query<{ minutes: number; max: BoardReadyMax }>(
+    `SELECT board_ready_minutes AS minutes, board_ready_max AS max FROM locations WHERE id = $1`, [locationId])).rows[0];
+  const minutes = loc?.minutes ?? BOARD_LIMITS.readyMinutesDefault;
+  const { rows } = await tx.query<{ number: number; status: OrderStatus; age: number | null }>(
+    `SELECT number, status, floor(extract(epoch FROM now() - ready_at))::int AS age
+     FROM orders
+     WHERE location_id = $1
+       AND (status = 'accepted' OR (status = 'ready' AND ready_at > now() - make_interval(mins => $2)))
+     ORDER BY CASE WHEN status = 'ready' THEN ready_at END DESC NULLS LAST, accepted_at ASC`, [locationId, minutes]);
   return {
     cooking: rows.filter((r) => r.status === 'accepted').map((r) => r.number),
-    ready: rows.filter((r) => r.status === 'ready').map((r) => r.number),
+    ready: rows.filter((r) => r.status === 'ready').map((r) => ({ n: r.number, age: Math.max(0, r.age ?? 0) })),
+    readyWindow: minutes * 60,
+    readyMax: loc?.max ?? BOARD_LIMITS.readyMaxDefault,
   };
 }
 

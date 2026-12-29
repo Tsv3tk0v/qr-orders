@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import type { BrandTokens, I18nText, Locale } from '@qr/shared';
+import { BOARD_LIMITS, boardView, type BoardSnapshot, type BrandTokens, type I18nText, type Locale } from '@qr/shared';
 import { api, ApiError } from '../lib/api';
 import { beep, useIdle, useLoad, useNow, useStream, safeStorage } from '../lib/hooks';
 import { I18nProvider, useI18n } from '../lib/i18n';
@@ -189,7 +189,7 @@ function Kitchen({ me }: { me: DeviceMe }) {
 
 function Board({ me }: { me: DeviceMe }) {
   const { t } = useI18n();
-  const { data, online } = useStream<{ cooking: number[]; ready: number[] }>('/api/device/stream');
+  const { data, online } = useStream<BoardSnapshot>('/api/device/stream');
   const [qr, setQr] = useState<{ url: string; secondsLeft: number; at: number } | null>(null);
   const now = useNow(500);
 
@@ -204,8 +204,10 @@ function Board({ me }: { me: DeviceMe }) {
   }, [me.location.qrEnabled]);
 
   const left = qr ? Math.max(0, qr.secondsLeft - Math.floor((now.getTime() - qr.at) / 1000)) : 0;
-  const cooking = (data?.cooking ?? []).slice(0, 8);
-  const ready = (data?.ready ?? []).slice(0, 8);
+  // Готовите номера „остаряват“ от получаването на снимъка; изтеклите се махат без ново събитие от сървъра (реш. 23).
+  const stamp = useMemo(() => Date.now(), [data]);
+  const view = boardView(data ?? { cooking: [], ready: [], readyWindow: 0, readyMax: BOARD_LIMITS.readyMaxDefault },
+    Math.max(0, (now.getTime() - stamp) / 1000));
   return (
     <div className="board" style={me.business.brand.boardBackgroundUrl ? { backgroundImage: `url(${me.business.brand.boardBackgroundUrl})` } : undefined}>
       <header className="b-head">
@@ -214,14 +216,24 @@ function Board({ me }: { me: DeviceMe }) {
       </header>
       <main className="b-cols">
         <section className="b-col b-cooking">
-          <h2><span className="b-ico">⏱</span>{t('board.cooking')}<small>{t('board.cookingSub')}</small></h2>
-          <div className="b-list">{cooking.map((n) => <div key={n} className="b-num">{n}</div>)}</div>
+          <h2><span className="b-ico">⏱</span>{t('board.cooking')}
+            {view.cookingMore > 0 && <em className="b-more">{t('board.more', { n: view.cookingMore })}</em>}
+            <small>{t('board.cookingSub')}</small></h2>
+          <div className={`b-list c${view.cookingLevel}`}>{view.cooking.map((n) => <div key={n} className="b-num">{n}</div>)}</div>
         </section>
         <section className="b-col b-ready">
-          <h2><span className="b-ico">✓</span>{t('board.ready')}<small>{t('board.readySub')}</small></h2>
-          <div className="b-list">
-            {ready.map((n, i) => <div key={n} className={`b-num${i === 0 ? ' is-new' : ''}`}>{n}{i === 0 && <span className="b-take">{t('board.take')}</span>}</div>)}
-            {ready.length === 0 && <div className="b-num is-empty">—</div>}
+          <h2><span className="b-ico">✓</span>{t('board.ready')}
+            {view.readyMore > 0 && <em className="b-more">{t('board.more', { n: view.readyMore })}</em>}
+            <small>{t('board.readySub')}</small></h2>
+          <div className={`b-list lv${view.readyLevel}`}>
+            {view.ready.map((r, i) => (
+              <div key={r.n} className={`b-num${i === 0 ? ' is-new' : ''}${r.age < BOARD_LIMITS.popSeconds ? ' is-pop' : ''}`}>
+                {r.n}
+                {i === 0 ? <span className="b-take">{t('board.take')}</span>
+                  : r.age >= 60 && <span className="b-ago">{Math.floor(r.age / 60)} {t('board.min')}</span>}
+              </div>
+            ))}
+            {view.ready.length === 0 && <div className="b-num is-empty">—</div>}
           </div>
         </section>
       </main>

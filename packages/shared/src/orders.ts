@@ -36,3 +36,54 @@ export function formatPublicCode(raw: string): string {
 export const ORDER_LIMITS = { maxLines: 30, maxQty: 20, noteLength: 120 };
 
 export type DeviceKind = 'kitchen' | 'board' | 'kiosk';
+
+// --- Табло (реш. 23) -------------------------------------------------------------
+
+export const BOARD_LIMITS = {
+  /** Най-много номера в „Готвят се“ — винаги. */
+  cookingMax: 12,
+  /** Най-много номера в „Готови“ — избира се по обект; по подразбиране 3. */
+  readyMaxChoices: [3, 6, 9] as const,
+  readyMaxDefault: 3,
+  /** Колко време стои готовият номер на таблото (мин) — по подразбиране 1, настройка по обект. */
+  readyMinutesDefault: 1,
+  readyMinutesMax: 30,
+  /** Колко секунди трае ефектът „надуване“ при нов готов номер. */
+  popSeconds: 8,
+} as const;
+export type BoardReadyMax = (typeof BOARD_LIMITS.readyMaxChoices)[number];
+
+/** Какво праща сървърът на таблото. Подредбата и изтичането на времето се правят на екрана. */
+export interface BoardSnapshot {
+  /** Най-рано приетият първо — той ще е първи готов. */
+  cooking: number[];
+  /** Най-новият първо. `age` = секунди от „Готова“ в момента на изпращане. */
+  ready: { n: number; age: number }[];
+  /** Колко секунди готовият номер стои на таблото. */
+  readyWindow: number;
+  readyMax: BoardReadyMax;
+}
+
+export interface BoardView {
+  cooking: number[];
+  cookingMore: number;
+  ready: { n: number; age: number }[];
+  readyMore: number;
+  /** 1 = 2 колони (до 6), 2 = 3 колони (7–12). */
+  cookingLevel: 1 | 2;
+  /** 1 = списък (до 3), 2 = 2 колони (4–6), 3 = 3 колони (7–9). */
+  readyLevel: 1 | 2 | 3;
+}
+
+/** Какво се вижда `elapsed` секунди след получаване на снимъка: изтекли номера се махат, останалото се реже по лимитите. */
+export function boardView(snap: BoardSnapshot, elapsed = 0): BoardView {
+  const alive = snap.ready.map((r) => ({ n: r.n, age: r.age + elapsed })).filter((r) => r.age < snap.readyWindow);
+  const ready = alive.slice(0, snap.readyMax);
+  const cooking = snap.cooking.slice(0, BOARD_LIMITS.cookingMax);
+  return {
+    cooking, cookingMore: snap.cooking.length - cooking.length,
+    ready, readyMore: alive.length - ready.length,
+    cookingLevel: cooking.length <= 6 ? 1 : 2,
+    readyLevel: ready.length <= 3 ? 1 : ready.length <= 6 ? 2 : 3,
+  };
+}
