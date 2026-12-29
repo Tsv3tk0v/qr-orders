@@ -117,7 +117,8 @@ try {
 
   step('поръчка от киоска');
   await call('PATCH', `/api/admin/settings/locations/${locationId}`, { kioskTheme: 'tiles' });
-  await until('темата „Плочки“ идва сама', () => find(/Докоснете/), 60_000).then(tap);
+  await until('темата „Плочки“ идва сама', () => find(/^English$/), 60_000);
+  tap(find(/^Докоснете/));
   const tile = await until('менюто', () => find(/9,50/)); shot('menyu');
   tap(tile);
   await until('в поръчката', () => find(/Към поръчката/)).then(tap);

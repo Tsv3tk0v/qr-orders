@@ -27,6 +27,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
@@ -46,6 +47,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 
 /**
@@ -73,6 +75,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Като начален екран Android прави нов екземпляр. Старият се затваря, иначе работят два киоска наведнъж.
+        live?.get()?.takeIf { it !== this }?.retire()
+        live = WeakReference(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (openLink(intent)) return
         if (savedUrl == null) showConnect() else showWeb()
@@ -162,6 +167,21 @@ class MainActivity : Activity() {
     private val kiosk = Handler(Looper.getMainLooper())
     private var visible = false
 
+    private fun retire() {
+        kiosk.removeCallbacksAndMessages(null)
+        handler.removeCallbacksAndMessages(null)
+        searchNo++
+        stopKiosk()
+        if (webShown) { webShown = false; drop(web) }
+        finishAndRemoveTask()
+    }
+
+    override fun onDestroy() {
+        kiosk.removeCallbacksAndMessages(null)
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     override fun onStart() { super.onStart(); visible = true }
 
     /** Нещо е закрило екрана (не ние и не бутонът за изключване): таблетът на място сам се връща отпред. */
@@ -172,7 +192,7 @@ class MainActivity : Activity() {
     }
 
     private fun returnIfCovered() {
-        if (visible || !webShown || pin == null || isFinishing || isDestroyed || !autoStartGranted()) return
+        if (live?.get() !== this || visible || !webShown || pin == null || isFinishing || isDestroyed || !autoStartGranted()) return
         if (getSystemService(PowerManager::class.java)?.isInteractive == true) comeToFront()
         kiosk.postDelayed(::returnIfCovered, 5000)
     }
@@ -336,7 +356,7 @@ class MainActivity : Activity() {
                 }
                 /** Уеб двигателят е паднал (памет, обновяване на WebView): прави се нов, иначе пада цялото приложение. */
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    view.destroy()
+                    drop(view)
                     if (webShown) kiosk.postDelayed({ if (webShown && !isFinishing) showWeb() }, 1000)
                     return true
                 }
@@ -364,6 +384,8 @@ class MainActivity : Activity() {
         web.loadUrl("${savedUrl ?: return}$path")
     }
 
+    private fun drop(view: WebView) { (view.parent as? ViewGroup)?.removeView(view); view.destroy() }
+
     private fun setOffline(value: Boolean) {
         isOffline = value
         offline.visibility = if (value) View.VISIBLE else View.GONE
@@ -379,6 +401,7 @@ class MainActivity : Activity() {
     private fun retry() {
         if (!webShown) return
         if (serverId == null) { isOffline = false; web.loadUrl("${savedUrl ?: return}/device"); return }
+        if (relocating) { handler.postDelayed(::retry, 3_000); return } // вече се търси
         relocate { ok -> if (ok) { isOffline = false; web.loadUrl("${savedUrl}/device") } else setOffline(true) }
     }
 
@@ -504,6 +527,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        var live: WeakReference<MainActivity>? = null
         const val REQ_AUTOSTART = 1
         val PIN = Regex("\\d{4,8}")
         val INK = Color.parseColor("#12161C")
