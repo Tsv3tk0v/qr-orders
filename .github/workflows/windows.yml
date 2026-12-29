@@ -53,14 +53,6 @@ jobs:
         run: node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-%V1%.msi dist-msi/QR-Orders-%V2%.msi > e2e.log 2>&1
       - if: failure()
         run: node packaging/windows/test/annotate.mjs build.log native.log e2e.log
-      - name: Прозорците на инсталатора
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        timeout-minutes: 6
-        run: |
-          Start-Process msiexec -ArgumentList '/x', "$pwd\dist-msi\QR-Orders-$env:V2.msi", '/qn' -Wait
-          packaging/windows/test/ui-shots.ps1 "dist-msi\QR-Orders-$env:V2.msi"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -68,7 +60,6 @@ jobs:
           path: |
             dist-msi/QR-Orders-${{ env.V2 }}.msi
             support.txt
-            win-shots/*.png
           if-no-files-found: ignore
       - name: Издаване
         if: env.RELEASE == '1'
