@@ -1,10 +1,9 @@
 # MSI за Windows (реш. 24): строи го и го изпробва на истинска Windows машина — инсталация, поръчка, печат,
-# сривове, обновяване, поправка, премахване. От етикет vX.Y.Z резултатът отива в Releases заедно с APK.
+# сривове, обновяване, поправка, премахване. В main, когато packaging/windows/VERSION е нова, резултатът отива в Releases заедно с APK.
 name: Windows MSI
 on:
   push:
     branches: ['**']
-    tags: ['v*']
     paths: ['packaging/windows/**', 'apps/**', 'packages/**', 'db/**', 'pnpm-lock.yaml', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
@@ -28,8 +27,10 @@ jobs:
       - name: Версии
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "V1=0.9.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; echo "V2=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
-          else echo "V1=1.0.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; echo "V2=1.1.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; fi
+          v=$(tr -d '[:space:]' < packaging/windows/VERSION)
+          if [ "$GITHUB_REF" = refs/heads/main ] && ! git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+            echo "V1=0.9.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; echo "V2=$v" >> $GITHUB_ENV; echo "RELEASE=1" >> $GITHUB_ENV
+          else echo "V1=0.0.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; echo "V2=0.1.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; fi
       - name: Строеж на две версии (втората е истинската; първата е за проба на обновяването)
         shell: pwsh
         run: |
@@ -70,9 +71,11 @@ jobs:
             win-shots/*.png
           if-no-files-found: ignore
       - name: Издаване
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE == '1'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.V2 }}
+          name: QR поръчки ${{ env.V2 }}
           files: |
             dist-msi/QR-Orders-${{ env.V2 }}.msi
             apps/web/public/app/qr-orders-device.apk
