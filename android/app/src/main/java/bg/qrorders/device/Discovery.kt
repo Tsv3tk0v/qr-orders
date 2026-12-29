@@ -26,7 +26,7 @@ data class Server(val id: String, val name: String, val url: String, val needsSe
 
 /**
  * Намира местния сървър без въвеждане на адрес (реш. 25), какъвто и да е обхватът на мрежата:
- * въпрос до всички (UDP) → име „qr-orders“ в DNS → обхождане на адресите около таблета.
+ * въпрос до всички (UDP) → име „qr-orders“ в DNS и обхождане на адресите около таблета.
  * Всеки отговор е подписан върху случайно число от таблета: чуждо устройство не може да се представи за сървъра.
  */
 object Discovery {
@@ -36,7 +36,7 @@ object Discovery {
 
     /** Пълно търсене. `deep` включва и обхождането на адресите (няколко секунди). */
     fun find(deep: Boolean = true): List<Server> {
-        val direct = broadcast().ifEmpty { byName() }
+        val direct = broadcast()
         return (if (direct.isEmpty() && deep) scan() else direct).distinctBy { it.id }
     }
 
@@ -84,28 +84,31 @@ object Discovery {
         return found
     }
 
-    // --- 2. Име във вътрешния DNS (за разделени мрежи: администраторът добавя запис qr-orders) ---
-    private fun byName(): List<Server> {
-        try { InetAddress.getByName(HOSTNAME) } catch (_: Exception) { return emptyList() }
-        return PORTS.toList().mapNotNull { ask(urlOf(HOSTNAME, it), null, 1200) }.take(1)
-    }
-
-    // --- 3. Обхождане на адресите около таблета ---
+    // --- 2 и 3. Едновременно: име във вътрешния DNS и обхождане на адресите около таблета ---
+    /**
+     * Името е за разделени мрежи: администраторът добавя запис qr-orders. Обхождането спира скоро след първия
+     * намерен сървър — толкова, колкото да се види дали има и втори.
+     */
     private fun scan(): List<Server> {
+        val found = ConcurrentLinkedQueue<Server>()
+        val pool = Executors.newFixedThreadPool(96) { r -> Thread(r).apply { isDaemon = true } }
+        pool.execute {
+            val named = try { InetAddress.getByName(HOSTNAME); true } catch (_: Exception) { false }
+            if (named) for (p in PORTS) ask(urlOf(HOSTNAME, p), null, 1200)?.let { found += it; return@execute }
+        }
         val hosts = networks().flatMap { hostsAround(it.address, it.prefix) }.distinct()
-        if (hosts.isEmpty()) return emptyList()
-        val open = ConcurrentLinkedQueue<String>()
-        val pool = Executors.newFixedThreadPool(96)
         for (port in PORTS) for (h in hosts) pool.execute {
-            try { Socket().use { it.connect(InetSocketAddress(h, port), 500) }; open += urlOf(h, port) } catch (_: Exception) {}
+            val open = try { Socket().use { it.connect(InetSocketAddress(h, port), 500) }; true } catch (_: Exception) { false }
+            if (open) ask(urlOf(h, port))?.let { found += it }
         }
         pool.shutdown()
-        pool.awaitTermination(40, TimeUnit.SECONDS)
-        val ask = Executors.newFixedThreadPool(16)
-        val found = ConcurrentLinkedQueue<Server>()
-        open.forEach { u -> ask.execute { ask(u)?.let { found += it } } }
-        ask.shutdown()
-        ask.awaitTermination(15, TimeUnit.SECONDS)
+        val end = System.currentTimeMillis() + 40_000
+        var first = 0L
+        while (System.currentTimeMillis() < end && !pool.awaitTermination(200, TimeUnit.MILLISECONDS)) {
+            if (found.isEmpty()) continue
+            if (first == 0L) first = System.currentTimeMillis() else if (System.currentTimeMillis() - first > 1500) break
+        }
+        pool.shutdownNow()
         return found.toList()
     }
 

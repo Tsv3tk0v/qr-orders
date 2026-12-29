@@ -27,6 +27,8 @@ export function freePort(): Promise<number> {
   });
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export class LocalPostgres {
   constructor(readonly o: PgOptions) {}
   bin(n: string) { return join(this.o.binDir, exe(n)); }
@@ -65,10 +67,25 @@ export class LocalPostgres {
     const opts = [`-p ${this.o.port}`, '-c listen_addresses=127.0.0.1', '-c shared_buffers=64MB', '-c max_connections=40',
       '-c timezone=UTC', '-c log_timezone=UTC', '-c logging_collector=off', "-c lc_messages=C"];
     if (process.platform !== 'win32') opts.push('-c unix_socket_directories=');
-    if (await this.running() && await this.accepts()) return;
-    // Останал процес на друг порт (или от прекъсната работа) — спира се и се пуска наново.
-    if (await this.running()) await this.stop().catch(() => {});
-    await new Promise<void>((resolve, reject) => {
+    // Работеща база, която още не приема връзки, най-често се възстановява след спиране на тока: изчаква се.
+    for (const end = Date.now() + 60_000; await this.running();) {
+      if (await this.accepts()) return;
+      // Останал процес на друг порт — спира се и се пуска наново.
+      if (Date.now() > end) { await this.stop().catch(() => {}); break; }
+      await sleep(500);
+    }
+    // След срив на Windows старите процеси на базата държат паметта ѝ още няколко секунди.
+    for (let left = 6; ; left--) {
+      try { return await this.launch(opts); } catch (e) {
+        if (!left) throw e;
+        this.o.log(`${(e as Error).message}. Опитвам пак.`);
+        await sleep(3000);
+      }
+    }
+  }
+
+  private launch(opts: string[]) {
+    return new Promise<void>((resolve, reject) => {
       // Без общи потоци: иначе pg_ctl на Windows не „свършва“, докато базата работи.
       const child = spawn(this.bin('pg_ctl'), ['start', '-w', '-t', '120', '-D', this.o.dataDir, '-l', this.o.logFile, '-o', opts.join(' ')],
         { windowsHide: true, stdio: 'ignore' });

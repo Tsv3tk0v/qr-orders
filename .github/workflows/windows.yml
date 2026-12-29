@@ -52,6 +52,22 @@ jobs:
         run: node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-%V1%.msi dist-msi/QR-Orders-%V2%.msi > e2e.log 2>&1
       - if: failure()
         run: node packaging/windows/test/annotate.mjs build.log native.log e2e.log
+      - name: Прозорците на инсталатора
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          Start-Process msiexec -ArgumentList '/x', "$pwd\dist-msi\QR-Orders-$env:V2.msi", '/qn' -Wait
+          packaging/windows/test/ui-shots.ps1 "dist-msi\QR-Orders-$env:V2.msi"
+      - name: ВРЕМЕННО снимки в клон
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" && cp -r win-shots *.log support.txt "$RUNNER_TEMP/s/" || true
+          cd "$RUNNER_TEMP/s" && git init -q -b ci-shots-win && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots-win
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,6 +75,7 @@ jobs:
           path: |
             dist-msi/QR-Orders-${{ env.V2 }}.msi
             support.txt
+            win-shots/*.png
           if-no-files-found: ignore
       - name: Издаване
         if: startsWith(github.ref, 'refs/tags/v')

@@ -168,7 +168,13 @@ async function session(): Promise<'restart' | 'stop'> {
       if ((night && hours > 12) || hours > 25) { await backups.create('nightly'); log.info('нощен архив: готов'); }
     };
     const every = (ms: number, name: string, fn: () => Promise<unknown>) => {
-      const t = setInterval(() => void fn().catch((e) => log.info(`${name}: ${(e as Error).message}`)), ms);
+      // Без застъпване: пускането на базата може да трае повече от един интервал.
+      let busy = false;
+      const t = setInterval(() => {
+        if (busy) return;
+        busy = true;
+        void fn().catch((e) => log.info(`${name}: ${(e as Error).message}`)).finally(() => { busy = false; });
+      }, ms);
       cleanup.push(() => clearInterval(t));
     };
     every(10 * 60_000, 'архив', nightly);
