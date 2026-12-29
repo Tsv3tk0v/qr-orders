@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { BOARD_LIMITS, boardView, type BoardSnapshot, type BrandTokens, type I18nText, type Locale } from '@qr/shared';
+import { BOARD_LIMITS, boardView, readyChipSpans, type BoardSnapshot, type BrandTokens, type I18nText, type Locale } from '@qr/shared';
 import { api, ApiError } from '../lib/api';
 import { beep, useIdle, useLoad, useNow, useStream, safeStorage } from '../lib/hooks';
 import { I18nProvider, useI18n } from '../lib/i18n';
@@ -208,6 +208,7 @@ function Board({ me }: { me: DeviceMe }) {
   const stamp = useMemo(() => Date.now(), [data]);
   const view = boardView(data ?? { cooking: [], ready: [], readyWindow: 0, readyMax: BOARD_LIMITS.readyMaxDefault },
     Math.max(0, (now.getTime() - stamp) / 1000));
+  const chipSpans = readyChipSpans(Math.max(0, view.ready.length - 1));
   return (
     <div className="board" style={me.business.brand.boardBackgroundUrl ? { backgroundImage: `url(${me.business.brand.boardBackgroundUrl})` } : undefined}>
       <header className="b-head">
@@ -225,9 +226,10 @@ function Board({ me }: { me: DeviceMe }) {
           <h2><span className="b-ico">✓</span>{t('board.ready')}
             {view.readyMore > 0 && <em className="b-more">{t('board.more', { n: view.readyMore })}</em>}
             <small>{t('board.readySub')}</small></h2>
-          <div className={`b-list lv${view.readyLevel}`}>
+          <div className={`b-list lv${view.readyLevel}${view.ready.length > 4 ? ' rows2' : ''}`}>
             {view.ready.map((r, i) => (
-              <div key={r.n} className={`b-num${i === 0 ? ' is-new' : ''}${r.age < BOARD_LIMITS.popSeconds ? ' is-pop' : ''}`}>
+              <div key={r.n} className={`b-num${i === 0 ? ' is-new' : ''}${r.age < BOARD_LIMITS.popSeconds ? ' is-pop' : ''}`}
+                style={view.readyLevel === 2 && i > 0 ? { gridColumn: `span ${chipSpans[i - 1]}` } : undefined}>
                 {r.n}
                 {i === 0 ? <span className="b-take">{t('board.take')}</span>
                   : r.age >= 60 && <span className="b-ago">{Math.floor(r.age / 60)} {t('board.min')}</span>}

@@ -21,7 +21,7 @@ interface LocationPatch {
   name?: string; status?: 'active' | 'inactive'; qrEnabled?: boolean; kioskEnabled?: boolean;
   qrAutoAccept?: boolean; kioskAutoAccept?: boolean; printerHost?: string | null; printerPort?: number;
   printerCodepage?: number; ticketQr?: boolean; prepMinutesEstimate?: number;
-  boardReadyMinutes?: number; boardReadyMax?: 3 | 6 | 9;
+  boardReadyMinutes?: number; boardReadyMax?: 3 | 6;
 }
 
 const LOC_COLS = `l.id, l.slug, l.name, l.status, l.qr_enabled AS "qrEnabled", l.kiosk_enabled AS "kioskEnabled",

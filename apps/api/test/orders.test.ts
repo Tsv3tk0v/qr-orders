@@ -256,7 +256,7 @@ describe('табло (реш. 23)', () => {
 
     // Само допустими стойности.
     const url = `/api/admin/settings/locations/${s.loc.id}`;
-    for (const bad of [{ boardReadyMax: 5 }, { boardReadyMax: 12 }, { boardReadyMinutes: 0 }, { boardReadyMinutes: 31 }]) {
+    for (const bad of [{ boardReadyMax: 5 }, { boardReadyMax: 9 }, { boardReadyMax: 12 }, { boardReadyMinutes: 0 }, { boardReadyMinutes: 31 }]) {
       expect((await s.client.patch(url, bad)).statusCode).toBe(400);
     }
   });

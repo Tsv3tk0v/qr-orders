@@ -11,7 +11,7 @@ interface LocationRow {
   id: string; slug: string; name: string; status: 'active' | 'inactive'; hostname: string | null;
   qrEnabled: boolean; kioskEnabled: boolean; qrAutoAccept: boolean; kioskAutoAccept: boolean;
   printerHost: string | null; printerPort: number; printerCodepage: number; ticketQr: boolean; prepMinutesEstimate: number;
-  boardReadyMinutes: number; boardReadyMax: 3 | 6 | 9;
+  boardReadyMinutes: number; boardReadyMax: 3 | 6;
 }
 interface Settings {
   theme: Theme; brand: BrandTokens; defaultLocale: Locale; enabledLocales: Locale[]; currency: string; locations: LocationRow[];
@@ -211,7 +211,7 @@ export function Locations() {
                 onBlur={(e) => patch(l.id, { boardReadyMinutes: Math.min(BOARD_LIMITS.readyMinutesMax, Math.max(1, Number(e.target.value) || 1)) })} /></Field>
               <div className="field">
                 <span className="field-label">{t('loc.boardMax')}</span>
-                <Segmented value={String(l.boardReadyMax)} onChange={(v) => patch(l.id, { boardReadyMax: Number(v) as 3 | 6 | 9 })}
+                <Segmented value={String(l.boardReadyMax)} onChange={(v) => patch(l.id, { boardReadyMax: Number(v) as 3 | 6 })}
                   options={BOARD_LIMITS.readyMaxChoices.map((n) => ({ value: String(n), label: t('loc.boardUpTo', { n }) }))} />
               </div>
             </div>

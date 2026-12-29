@@ -43,7 +43,7 @@ export const BOARD_LIMITS = {
   /** Най-много номера в „Готвят се“ — винаги. */
   cookingMax: 12,
   /** Най-много номера в „Готови“ — избира се по обект; по подразбиране 3. */
-  readyMaxChoices: [3, 6, 9] as const,
+  readyMaxChoices: [3, 6] as const,
   readyMaxDefault: 3,
   /** Колко време стои готовият номер на таблото (мин) — по подразбиране 1, настройка по обект. */
   readyMinutesDefault: 1,
@@ -71,8 +71,19 @@ export interface BoardView {
   readyMore: number;
   /** 1 = 2 колони (до 6), 2 = 3 колони (7–12). */
   cookingLevel: 1 | 2;
-  /** 1 = списък (до 3), 2 = 2 колони (4–6), 3 = 3 колони (7–9). */
-  readyLevel: 1 | 2 | 3;
+  /** 1 = списък (до 3); 2 = голям бутон за най-новия + плочки под него (4–6). */
+  readyLevel: 1 | 2;
+}
+
+/**
+ * Плочките под големия бутон (при 4–6 готови): колко от 6 колони заема всяка.
+ * 1–3 плочки са на един ред; 4 са 2+2; 5 са 3+2 — последният ред се разпъва, без празни места.
+ */
+export function readyChipSpans(chips: number): number[] {
+  if (chips <= 0) return [];
+  if (chips <= 3) return Array(chips).fill(6 / chips);
+  if (chips === 4) return [3, 3, 3, 3];
+  return [2, 2, 2, 3, 3];
 }
 
 /** Какво се вижда `elapsed` секунди след получаване на снимъка: изтекли номера се махат, останалото се реже по лимитите. */
@@ -84,6 +95,6 @@ export function boardView(snap: BoardSnapshot, elapsed = 0): BoardView {
     cooking, cookingMore: snap.cooking.length - cooking.length,
     ready, readyMore: alive.length - ready.length,
     cookingLevel: cooking.length <= 6 ? 1 : 2,
-    readyLevel: ready.length <= 3 ? 1 : ready.length <= 6 ? 2 : 3,
+    readyLevel: ready.length <= 3 ? 1 : 2,
   };
 }

@@ -81,7 +81,7 @@
 - [x] Инсталация с една команда (`curl … install.sh | sudo bash`, сваля проекта в /opt/qr-orders) или напълно без въпроси през cloud-init (`QR_DOMAIN`, `QR_EMAIL`, `QR_SETUP_CODE`). Хранилището е публично — без токени.
 - [x] Инсталация: `install.sh`, `qr`, `deploy/` (Docker, Caddy с on-demand HTTPS, нощен архив, SFTP по избор),
   `docs/INSTALL.md`. Проверено в Docker: инсталатор → пълен сценарий в браузър → архив/възстановяване → SFTP импорт.
-- [x] Табло (реш. 23): `0006_board.sql` (`board_ready_minutes`, `board_ready_max`), `boardSnapshot` + `boardView` (`packages/shared`), подредба по брой, „+N още“, ефект на нов готов номер, настройки в „Обекти и устройства“.
+- [x] Табло (реш. 23): `0006_board.sql` (`board_ready_minutes`, `board_ready_max` 3 или 6), `boardSnapshot` + `boardView` (`packages/shared`), подредба по брой, „+N още“, ефект на нов готов номер, настройки в „Обекти и устройства“.
 
 ## Какво остава / за проверка на място
 - Реален LAN принтер 80 мм: кодовата таблица за кирилица (по подразбиране 17) зависи от модела.
