@@ -3,9 +3,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const [apk, appDir] = process.argv.slice(2);
+const [apk, appDir] = process.argv.slice(2).map((p) => resolve(p));
 const APP = 'bg.qrorders.device';
 const PG = process.env.QR_PG_BIN ?? readdirSync('/usr/lib/postgresql').sort().map((v) => `/usr/lib/postgresql/${v}/bin`).at(-1);
 const dataDir = mkdtempSync(join(tmpdir(), 'qr-android-'));
@@ -36,6 +36,9 @@ function dump() {
     const b = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(at('bounds'));
     return { text: at('text') || at('content-desc'), x: b ? (Number(b[1]) + Number(b[3])) / 2 : 0, y: b ? (Number(b[2]) + Number(b[4])) / 2 : 0 };
   }).filter((n) => n.text);
+  // Системни прозорци, които човек затваря веднъж.
+  if (nodes.some((n) => /^Viewing full screen/.test(n.text))) { shot('tsyal-ekran'); tap(nodes.find((n) => n.text === 'Got it')); return []; }
+  const wait = nodes.find((n) => n.text === 'Wait'); if (wait) { tap(wait); return []; }
   return nodes;
 }
 const texts = () => { try { return dump().map((n) => n.text); } catch { return []; } };

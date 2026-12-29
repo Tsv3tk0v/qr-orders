@@ -147,11 +147,12 @@ assert.equal((await owner.get('/api/helper/status')).json.checks.find((c) => c.i
 msiexec(['/fa', msi2], 'repair'); await healthy();
 assert.equal((await owner.get('/api/helper/status')).json.checks.find((c) => c.id === 'firewall').code, 'ok');
 
-step('зает порт 80');
+step('друга програма взема порта ни');
+const taken = port(); // на машините на GitHub 80 вече е зает от самия Windows
 ps('Stop-Service QrOrders');
-const blocker = createServer(() => {}); await new Promise((r, j) => blocker.listen(80, '0.0.0.0', r).once('error', j));
+const blocker = createServer(() => {}); await new Promise((r, j) => blocker.listen(taken, '0.0.0.0', r).once('error', j));
 ps('Start-Service QrOrders');
-await until('друг порт', async () => port() !== 80); await healthy(); console.log('нов порт', port());
+await until('друг порт', async () => port() !== taken); await healthy(); console.log('порт', taken, '→', port());
 assert.equal((await owner.get('/api/discover')).json.id, id);
 blocker.close();
 
