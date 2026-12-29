@@ -18,11 +18,40 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
+      # Един и същ ключ за всички версии, иначе Android отказва обновяване върху старото приложение.
+      # Тайната ANDROID_SIGNING е „парола:keystore в base64“. Без нея ключът е временен и APK е само за проба.
+      - name: Ключ за подпис
+        env:
+          ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
+        run: |
+          ks="$RUNNER_TEMP/qr.p12"
+          sig=$(printf '%s' "$ANDROID_SIGNING" | tr -d '[:space:]')
+          if [ -n "$sig" ]; then
+            pass="${sig%%:*}"; echo "::add-mask::$pass"
+            printf '%s' "${sig#*:}" | base64 -d > "$ks"
+            echo "KEY=permanent" >> "$GITHUB_ENV"
+          else
+            pass=$(openssl rand -hex 16); echo "::add-mask::$pass"
+            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -storepass "$pass" -alias qr \
+              -keyalg RSA -keysize 2048 -validity 30 -dname "CN=QR Orders TEST"
+            echo "KEY=test" >> "$GITHUB_ENV"
+            echo "::warning::Липсва тайната ANDROID_SIGNING. APK е само за проба и не влиза в системата."
+          fi
+          echo "ANDROID_KEYSTORE_FILE=$ks" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$pass" >> "$GITHUB_ENV"
       # Android SDK вече е инсталиран на сървърите на GitHub (ANDROID_HOME).
       - run: gradle -p android assembleRelease
       - run: cp android/app/build/outputs/apk/release/app-release.apk qr-orders-device.apk
+      - name: Проверка на подписа, версията и началния екран
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$bt/apksigner" verify --print-certs qr-orders-device.apk | tee cert.txt
+          "$bt/aapt2" dump badging qr-orders-device.apk | grep -E "^package:"
+          "$bt/aapt2" dump xmltree --file AndroidManifest.xml qr-orders-device.apk | grep -q "android.intent.category.HOME"
+          if [ "$KEY" = permanent ]; then grep -qi "$(cat android/signing-cert.sha256)" cert.txt \
+            || { echo "::error::APK е подписан с друг ключ, не с постоянния."; exit 1; }; fi
       - name: Сложи APK в уеб приложението
-        if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'
+        if: env.KEY == 'permanent' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'
         run: |
           mkdir -p apps/web/public/app
           cp qr-orders-device.apk apps/web/public/app/qr-orders-device.apk
@@ -32,6 +61,6 @@ jobs:
           git diff --cached --quiet || (git commit -m "APK на Android обвивката (автоматично)" && git push)
       - uses: actions/upload-artifact@v4
         with: { name: qr-orders-device, path: qr-orders-device.apk }
-      - if: startsWith(github.ref, 'refs/tags/v')
+      - if: env.KEY == 'permanent' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with: { files: qr-orders-device.apk }

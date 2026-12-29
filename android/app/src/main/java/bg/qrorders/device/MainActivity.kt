@@ -4,15 +4,22 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.admin.DevicePolicyManager
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
@@ -49,7 +56,58 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (prefs.getString("url", null) == null) showSetup() else showWeb()
+        if (prefs.getString("url", null) == null) showSetup() else openScreen()
+    }
+
+    // --- Автостарт след рестарт на таблета ---
+    /**
+     * От Android 10 приложение няма право да се отвори само от BootReceiver. Затова то става начален
+     * екран (роля HOME) — системата го пуска първо при включване. Където тази роля я няма (някои
+     * TV кутии), се иска разрешение „показване върху други приложения“, което маха ограничението.
+     * Връща true, ако е отворен системен въпрос — тогава екранът продължава в onActivityResult.
+     */
+    private fun requestAutoStart(): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false                       // BootReceiver стига
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        if (dpm != null && dpm.isDeviceOwnerApp(packageName)) return false  // „device owner“ е освободен
+        val roles = getSystemService(RoleManager::class.java)
+        if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+            setHomeEnabled(true)
+            if (roles.isRoleHeld(RoleManager.ROLE_HOME)) return false
+            return ask(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
+        }
+        if (Settings.canDrawOverlays(this)) return false
+        return ask(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
+
+    private fun autoStartGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return true
+        val roles = getSystemService(RoleManager::class.java)
+        return (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && roles.isRoleHeld(RoleManager.ROLE_HOME)) ||
+            Settings.canDrawOverlays(this)
+    }
+
+    private fun ask(intent: Intent): Boolean =
+        try { @Suppress("DEPRECATION") startActivityForResult(intent, REQ_AUTOSTART); true } catch (_: Exception) { false }
+
+    /** „Начален екран“ е изключен, докато не потрябва: така изходът връща нормалния екран на таблета. */
+    private fun setHomeEnabled(on: Boolean) = packageManager.setComponentEnabledSetting(
+        ComponentName(packageName, "bg.qrorders.device.HomeAlias"),
+        if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP)
+
+    private fun openScreen() { if (!requestAutoStart()) showWeb() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_AUTOSTART) return
+        if (!autoStartGranted()) {
+            setHomeEnabled(false)
+            Toast.makeText(this, R.string.autostart_declined, Toast.LENGTH_LONG).show()
+        }
+        showWeb()
     }
 
     // --- Настройка: адрес на обекта и ПИН за изход ---
@@ -80,14 +138,19 @@ class MainActivity : Activity() {
                     !isAllowedUrl(u) ->
                         Toast.makeText(this@MainActivity, R.string.setup_bad_url, Toast.LENGTH_LONG).show()
                     !p.matches(Regex("\\d{4}")) -> Toast.makeText(this@MainActivity, R.string.setup_bad_pin, Toast.LENGTH_LONG).show()
-                    else -> { prefs.edit().putString("url", u).putString("pin", p).apply(); showWeb() }
+                    else -> { prefs.edit().putString("url", u).putString("pin", p).apply(); openScreen() }
                 }
             }
+        })
+        // Приложението е начален екран, затова пътят към WiFi и другите настройки е оттук.
+        box.addView(Button(this).apply {
+            setText(R.string.setup_android)
+            setOnClickListener { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
         })
         if (prefs.getString("url", null) != null) {
             box.addView(Button(this).apply {
                 setText(R.string.setup_exit)
-                setOnClickListener { stopKiosk(); finishAffinity() }
+                setOnClickListener { stopKiosk(); setHomeEnabled(false); finishAffinity() }
             })
         }
         setContentView(box)
@@ -209,6 +272,8 @@ class MainActivity : Activity() {
         fun printEscPos(host: String, port: Int, base64: String): Boolean = Printer.print(host, port, base64)
 
         @JavascriptInterface
-        fun version(): String = "1.0"
+        fun version(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     }
+
+    private companion object { const val REQ_AUTOSTART = 1 }
 }
