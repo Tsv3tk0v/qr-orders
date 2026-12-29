@@ -106,7 +106,10 @@ try {
   }
   const holder = sh('cmd role get-role-holders android.app.role.HOME').trim();
   if (holder !== APP) throw new Error(`не е начален екран: ${holder}`);
-  await until('приложението отпред', inFront, 25_000);
+  // В нов емулатор Google Play Services се обновява и може да убие приложението. Старият начален екран още е жив
+  // и остава отгоре до рестарт на таблета; персоналът натиска „Начало“.
+  if (!inFront()) { console.log('приложението е убито от системата; натискам „Начало“'); sh('input keyevent KEYCODE_HOME'); }
+  await until('приложението отпред', inFront, 40_000);
   await onlineSince('kiosk', Date.now()); shot('kiosk');
   const version = (await tablet('kiosk')).appVersion;
   if (!version) throw new Error('сървърът не вижда версията на приложението');
@@ -129,6 +132,16 @@ try {
   const booted = Date.now();
   await onlineSince('kiosk', booted); await sleep(3000); shot('sled-restart');
   if (!inFront()) throw new Error('приложението не е отпред след рестарт');
+
+  step('убито приложение и паднал уеб двигател: връщат се сами');
+  adb('root'); await sleep(4000); adb('wait-for-device');
+  const pid = () => sh(`pidof ${APP}`).trim();
+  const old = pid(); sh(`kill -9 ${old}`);
+  await until('ново приложение', () => pid() && pid() !== old && inFront(), 60_000);
+  await onlineSince('kiosk', Date.now());
+  sh(`kill -9 $(ps -A -o PID,NAME | grep webview:sandboxed | awk '{print $1}')`); await sleep(6000);
+  if (!inFront()) throw new Error('приложението падна заедно с уеб двигателя');
+  await onlineSince('kiosk', Date.now()); shot('sled-srivove');
 
   step('сървърът е с нов адрес: таблетът го намира сам и остава свързан');
   await stop(); await sleep(3000); await start(8880);

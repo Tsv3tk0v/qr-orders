@@ -32,6 +32,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -332,6 +333,12 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                     handler.cancel(); setOffline(true)
+                }
+                /** Уеб двигателят е паднал (памет, обновяване на WebView): прави се нов, иначе пада цялото приложение. */
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    view.destroy()
+                    if (webShown) kiosk.postDelayed({ if (webShown && !isFinishing) showWeb() }, 1000)
+                    return true
                 }
                 override fun onPageFinished(view: WebView, url: String) { if (!isOffline) { offline.visibility = View.GONE; failures = 0 } }
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
