@@ -1,0 +1,23 @@
+
+ RUN  v2.1.9 D:/a/qr-orders/qr-orders/apps/api
+
+ ✓ test/native.test.ts > мрежа > смята подмрежата и свива големите мрежи
+ ✓ test/native.test.ts > мрежа > чете ARP таблицата на Windows и Linux
+ ✓ test/native.test.ts > мрежа > сървърът доказва кой е; чужд ключ или стар отговор не минават
+ ✓ test/native.test.ts > мрежа > отговаря само на своя въпрос
+ ✓ test/native.test.ts > мрежа > пренася дълги имена
+ ✓ test/native.test.ts > местен сървър без Docker > настройва се само от този компютър, без код; после собственикът влиза само с парола
+ ✓ test/native.test.ts > местен сървър без Docker > намира се по мрежата и доказва кой е
+ ✓ test/native.test.ts > местен сървър без Docker > таблетът избира роля с ПИН, сменя я и се вижда в „Помощник“ 844ms
+ ✓ test/native.test.ts > местен сървър без Docker > печата сървърът; пробната поръчка минава и не остава в отчетите 416ms
+ ✓ test/native.test.ts > местен сървър без Docker > спрян ток и паднала база: поръчките остават, сървърът се оправя сам 11523ms
+ ✓ test/native.test.ts > местен сървър без Docker > архив, обновяване и връщане; таблетът остава свързан 5575ms
+ ✓ test/native.test.ts > местен сървър без Docker > преместване на нов компютър с архив 10337ms
+ ✓ test/native.test.ts > местен сървър без Docker > забравена парола: само с тайната на администратора и само от сървъра 304ms
+ ✓ test/native.test.ts > местен сървър без Docker > автоматичният импорт чете от папка на компютъра 372ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  13:48:52
+   Duration  34.54s (transform 136ms, setup 0ms, collect 162ms, tests 34.12s, environment 0ms, prepare 53ms)
+

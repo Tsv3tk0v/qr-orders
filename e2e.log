@@ -1,0 +1,53 @@
+
+=== инсталация
+{
+  State: 'Running',
+  StartMode: 'Auto',
+  StartName: 'NT AUTHORITY\\LocalService'
+}
+порт 8080 | памет MB 234
+
+=== настройка, намиране, роля
+ok    database ok
+ok    disk ok
+info  backup none
+warn  backupCopy none
+ok    network ok
+ok    firewall ok
+ok    discovery ok
+warn  tablet.kiosk none
+warn  tablet.kitchen none
+warn  tablet.board none
+warn  printer none
+warn  menu empty
+
+=== поръчка и печат: мрежов принтер и принтер на Windows
+принтери: {
+  network: [],
+  windows: [ 'POS принтер 80', 'Microsoft Print to PDF' ]
+}
+
+=== сривове: сървърът и базата се вдигат сами
+
+=== обновяване
+
+=== архив и връщане
+{
+  name: 'qr_2026-12-29_135023_manual.qrbackup',
+  size: 94975,
+  at: '2026-12-29T13:50:23.029Z',
+  reason: 'manual'
+}
+
+=== поправка (Repair) връща липсващото правило в защитната стена
+
+=== друга програма взема порта ни
+порт 8080 → 8088
+
+=== забравена парола
+
+=== премахване: програмата я няма, данните остават
+
+=== повторна инсталация върху старите данни
+
+ВСИЧКО МИНА

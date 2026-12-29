@@ -1,0 +1,202 @@
+QR поръчки — файл за поддръжка
+Направен: 2026-12-29T13:50:45.147Z
+Версия: 1.1.12
+Система: win32 x64, Node v24.24.0
+
+--- Състояние ---
+{
+  "version": "1.1.12",
+  "locationId": "ffe9a383-a9d8-40e0-beca-d9049d898fdc",
+  "native": true,
+  "startedAt": "2026-12-29T13:50:39.155Z",
+  "importDir": "C:\\ProgramData\\QR Orders\\import\\local\\import",
+  "checks": [
+    {
+      "id": "database",
+      "level": "ok",
+      "code": "ok"
+    },
+    {
+      "id": "disk",
+      "level": "ok",
+      "code": "ok",
+      "data": {
+        "freeGb": 26.1
+      }
+    },
+    {
+      "id": "backup",
+      "level": "ok",
+      "code": "ok",
+      "data": {
+        "at": "2026-12-29T13:50:25.072Z"
+      }
+    },
+    {
+      "id": "backupCopy",
+      "level": "warn",
+      "code": "none"
+    },
+    {
+      "id": "network",
+      "level": "ok",
+      "code": "ok",
+      "data": {
+        "urls": [
+          "http://10.1.0.10:8088"
+        ],
+        "hostname": "runnervm8z2it",
+        "port": 8088
+      }
+    },
+    {
+      "id": "firewall",
+      "level": "ok",
+      "code": "ok"
+    },
+    {
+      "id": "discovery",
+      "level": "ok",
+      "code": "ok"
+    },
+    {
+      "id": "tablet.kiosk",
+      "level": "error",
+      "code": "offline",
+      "data": {
+        "on": 0,
+        "total": 1
+      }
+    },
+    {
+      "id": "tablet.kitchen",
+      "level": "warn",
+      "code": "none",
+      "data": {
+        "on": 0,
+        "total": 0
+      }
+    },
+    {
+      "id": "tablet.board",
+      "level": "warn",
+      "code": "none",
+      "data": {
+        "on": 0,
+        "total": 0
+      }
+    },
+    {
+      "id": "printer",
+      "level": "error",
+      "code": "missing",
+      "data": {
+        "target": "няма такъв"
+      }
+    },
+    {
+      "id": "menu",
+      "level": "ok",
+      "code": "ok",
+      "data": {
+        "items": 1
+      }
+    }
+  ],
+  "tablets": [
+    {
+      "id": "f96fa981-5017-4c38-aca5-dae75cec38c9",
+      "kind": "kiosk",
+      "name": "Киоск 1",
+      "appVersion": null,
+      "lastSeenAt": "2026-12-29T13:49:45.118Z",
+      "online": false,
+      "ip": null
+    }
+  ],
+  "urls": [
+    "http://10.1.0.10:8088"
+  ],
+  "printer": {
+    "kind": "windows",
+    "host": "10.1.0.10",
+    "port": 59542,
+    "name": "няма такъв",
+    "width": 80
+  },
+  "backups": [
+    {
+      "name": "qr_2026-12-29_135024_before-restore.qrbackup",
+      "size": 95125,
+      "at": "2026-12-29T13:50:25.072Z",
+      "reason": "before-restore"
+    },
+    {
+      "name": "qr_2026-12-29_135023_manual.qrbackup",
+      "size": 94975,
+      "at": "2026-12-29T13:50:23.170Z",
+      "reason": "manual"
+    },
+    {
+      "name": "qr_2026-12-29_135020_before-update.qrbackup",
+      "size": 94982,
+      "at": "2026-12-29T13:50:21.119Z",
+      "reason": "before-update"
+    }
+  ],
+  "backupCopyDir": null
+}
+
+--- Последни съобщения ---
+{"time":"2026-12-29T13:49:31.970Z","msg":"стартиране 1.0.12 (win32 x64, данни: C:\\ProgramData\\QR Orders)"}
+{"time":"2026-12-29T13:49:31.983Z","msg":"първо пускане: създавам базата"}
+{"time":"2026-12-29T13:49:34.763Z","msg":"[миграции] приложена 0001_tenancy.sql"}
+{"time":"2026-12-29T13:49:34.776Z","msg":"[миграции] приложена 0002_auth.sql"}
+{"time":"2026-12-29T13:49:34.806Z","msg":"[миграции] приложена 0003_menu.sql"}
+{"time":"2026-12-29T13:49:34.833Z","msg":"[миграции] приложена 0004_orders.sql"}
+{"time":"2026-12-29T13:49:34.839Z","msg":"[миграции] приложена 0005_media.sql"}
+{"time":"2026-12-29T13:49:34.843Z","msg":"[миграции] приложена 0006_board.sql"}
+{"time":"2026-12-29T13:49:34.852Z","msg":"[миграции] приложена 0007_local.sql"}
+{"level":30,"time":1798552174990,"pid":5960,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1798552174990,"pid":5960,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8080"}
+{"time":"2026-12-29T13:49:35.000Z","msg":"QR поръчки 1.0.12 работи на порт 8080"}
+{"time":"2026-12-29T13:49:56.786Z","msg":"стартиране 1.0.12 (win32 x64, данни: C:\\ProgramData\\QR Orders)"}
+{"level":30,"time":1798552197039,"pid":7104,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1798552197039,"pid":7104,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8080"}
+{"time":"2026-12-29T13:49:57.051Z","msg":"QR поръчки 1.0.12 работи на порт 8080"}
+{"time":"2026-12-29T13:50:07.054Z","msg":"базата не отговаря — пускам я наново"}
+{"level":50,"time":1798552207425,"pid":7104,"hostname":"runnervm8z2it","reqId":"req-3","err":{"type":"DatabaseError2","message":"the database system is not yet accepting connections","stack":"error: the database system is not yet accepting connections\n    at file:///C:/Program%20Files/QR%20Orders/server.mjs:14346:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async withScope (file:///C:/Program%20Files/QR%20Orders/server.mjs:134535:18)\n    at async resolveHost (file:///C:/Program%20Files/QR%20Orders/server.mjs:135101:17)\n    at async Object.<anonymous> (file:///C:/Program%20Files/QR%20Orders/server.mjs:138565:24)","length":176,"name":"error","severity":"FATAL","code":"57P03","detail":"Consistent recovery state has not been yet reached.","file":"backend_startup.c","line":"343","routine":"BackendInitialize"},"msg":"the database system is not yet accepting connections"}
+{"level":50,"time":1798552207954,"pid":7104,"hostname":"runnervm8z2it","reqId":"req-4","err":{"type":"DatabaseError2","message":"the database system is not yet accepting connections","stack":"error: the database system is not yet accepting connections\n    at file:///C:/Program%20Files/QR%20Orders/server.mjs:14346:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async withScope (file:///C:/Program%20Files/QR%20Orders/server.mjs:134535:18)\n    at async resolveHost (file:///C:/Program%20Files/QR%20Orders/server.mjs:135101:17)\n    at async Object.<anonymous> (file:///C:/Program%20Files/QR%20Orders/server.mjs:138565:24)","length":176,"name":"error","severity":"FATAL","code":"57P03","detail":"Consistent recovery state has not been yet reached.","file":"backend_startup.c","line":"343","routine":"BackendInitialize"},"msg":"the database system is not yet accepting connections"}
+{"level":50,"time":1798552208472,"pid":7104,"hostname":"runnervm8z2it","reqId":"req-5","err":{"type":"DatabaseError2","message":"the database system is not yet accepting connections","stack":"error: the database system is not yet accepting connections\n    at file:///C:/Program%20Files/QR%20Orders/server.mjs:14346:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async withScope (file:///C:/Program%20Files/QR%20Orders/server.mjs:134535:18)\n    at async resolveHost (file:///C:/Program%20Files/QR%20Orders/server.mjs:135101:17)\n    at async Object.<anonymous> (file:///C:/Program%20Files/QR%20Orders/server.mjs:138565:24)","length":176,"name":"error","severity":"FATAL","code":"57P03","detail":"Consistent recovery state has not been yet reached.","file":"backend_startup.c","line":"343","routine":"BackendInitialize"},"msg":"the database system is not yet accepting connections"}
+{"time":"2026-12-29T13:50:08.760Z","msg":"базата работи отново"}
+{"time":"2026-12-29T13:50:10.289Z","msg":"спиране (услугата спира)"}
+{"time":"2026-12-29T13:50:10.515Z","msg":"спрян"}
+{"time":"2026-12-29T13:50:11.633Z","msg":"стартиране 1.0.12 (win32 x64, данни: C:\\ProgramData\\QR Orders)"}
+{"level":30,"time":1798552212127,"pid":6784,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1798552212127,"pid":6784,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8080"}
+{"time":"2026-12-29T13:50:12.138Z","msg":"QR поръчки 1.0.12 работи на порт 8080"}
+{"time":"2026-12-29T13:50:13.672Z","msg":"спиране (услугата спира)"}
+{"time":"2026-12-29T13:50:13.899Z","msg":"спрян"}
+{"time":"2026-12-29T13:50:20.594Z","msg":"стартиране 1.1.12 (win32 x64, данни: C:\\ProgramData\\QR Orders)"}
+{"time":"2026-12-29T13:50:20.960Z","msg":"обновяване 1.0.12 → 1.1.12: правя архив"}
+{"level":30,"time":1798552221272,"pid":5768,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1798552221272,"pid":5768,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8080"}
+{"time":"2026-12-29T13:50:21.281Z","msg":"QR поръчки 1.1.12 работи на порт 8080"}
+{"time":"2026-12-29T13:50:24.266Z","msg":"рестарт по заявка"}
+{"time":"2026-12-29T13:50:25.081Z","msg":"връщам от архив C:\\ProgramData\\QR Orders\\backups\\qr_2026-12-29_135023_manual.qrbackup"}
+{"time":"2026-12-29T13:50:27.029Z","msg":"върнато от архив"}
+{"level":30,"time":1798552227257,"pid":5768,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1798552227257,"pid":5768,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8080"}
+{"time":"2026-12-29T13:50:27.267Z","msg":"QR поръчки 1.1.12 работи на порт 8080"}
+{"time":"2026-12-29T13:50:29.369Z","msg":"спиране (услугата спира)"}
+{"time":"2026-12-29T13:50:30.656Z","msg":"спрян"}
+{"time":"2026-12-29T13:50:35.950Z","msg":"стартиране 1.1.12 (win32 x64, данни: C:\\ProgramData\\QR Orders)"}
+{"level":30,"time":1798552236410,"pid":9060,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1798552236414,"pid":9060,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8080"}
+{"time":"2026-12-29T13:50:36.715Z","msg":"QR поръчки 1.1.12 работи на порт 8080"}
+{"time":"2026-12-29T13:50:38.501Z","msg":"спиране (услугата спира)"}
+{"time":"2026-12-29T13:50:38.626Z","msg":"спрян"}
+{"time":"2026-12-29T13:50:39.155Z","msg":"стартиране 1.1.12 (win32 x64, данни: C:\\ProgramData\\QR Orders)"}
+{"level":30,"time":1798552244560,"pid":3872,"hostname":"runnervm8z2it","msg":"Server listening at http://127.0.0.1:8088"}
+{"level":30,"time":1798552244560,"pid":3872,"hostname":"runnervm8z2it","msg":"Server listening at http://10.1.0.10:8088"}
+{"time":"2026-12-29T13:50:44.569Z","msg":"QR поръчки 1.1.12 работи на порт 8088"}
