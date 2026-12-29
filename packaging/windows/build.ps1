@@ -15,7 +15,7 @@ New-Item $stage, $cache -ItemType Directory -Force | Out-Null
 # Точни версии с проверка на съдържанието. Смяна: нов адрес + нов SHA-256.
 $deps = @{
   node = @{ url = 'https://nodejs.org/dist/v24.24.0/win-x64/node.exe'; sha = '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e' }
-  pg   = @{ url = 'https://get.enterprisedb.com/postgresql/postgresql-18.7-1-windows-x64-binaries.zip'; sha = '' }
+  pg   = @{ url = 'https://get.enterprisedb.com/postgresql/postgresql-18.7-1-windows-x64-binaries.zip'; sha = 'ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33' }
 }
 function Get-Dep($name) {
   $d = $deps[$name]; $file = "$cache\$(Split-Path $d.url -Leaf)"
@@ -41,7 +41,8 @@ $pg = "$stage\pgsql"
 New-Item "$pg\bin", "$pg\lib", "$pg\share" -ItemType Directory -Force | Out-Null
 foreach ($e in 'postgres', 'initdb', 'pg_ctl', 'pg_dump', 'pg_restore') { Copy-Item "$cache\pgsql\bin\$e.exe" "$pg\bin" }
 Copy-Item "$cache\pgsql\bin\*.dll" "$pg\bin"
-Copy-Item "$cache\pgsql\lib\*.dll" "$pg\lib" -Exclude 'llvmjit*', 'plperl*', 'plpython*', 'pltcl*'
+# Без езиците Perl/Python/Tcl и чуждите добавки: те искат програми, които ги няма на чист Windows.
+Copy-Item "$cache\pgsql\lib\*.dll" "$pg\lib" -Exclude 'llvmjit*', '*plperl*', '*plpython*', '*pltcl*', 'system_stats*'
 Copy-Item "$cache\pgsql\share\*" "$pg\share" -Recurse -Exclude 'locale', 'doc', 'man'
 Get-ChildItem "$cache\pgsql" -Filter '*license*' | Copy-Item -Destination $pg
 Remove-Item "$pg\bin\wx*.dll" -ErrorAction Ignore
@@ -59,7 +60,7 @@ $missing = foreach ($f in Get-ChildItem "$pg\bin\*.exe", "$pg\bin\*.dll", "$pg\l
     if ($n -notmatch $os -and -not (Test-Path "$pg\bin\$n")) { "$($f.Name) → $n" }
   }
 }
-$needed = $missing | Where-Object { $_ -notmatch '^(plperl|plpython|pltcl|llvmjit)' } | Sort-Object -Unique
+$needed = $missing | Sort-Object -Unique
 if ($needed) { $needed | Write-Host; throw 'Липсват библиотеки, които ги няма на чист Windows' }
 
 # 4. Помощната програма — с компилатора, който е част от Windows
