@@ -77,6 +77,7 @@ try {
   const { pin, locationId } = await call('GET', '/api/helper/status');
 
   step('инсталиране; приложението само намира сървъра');
+  await sleep(20_000); // новият емулатор да се успокои
   adb('install', '-r', apk);
   const t0 = Date.now();
   console.log(sh(`am start -W -n ${APP}/.MainActivity`));

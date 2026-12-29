@@ -91,9 +91,12 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          # Без Google услуги: в нов емулатор те се обновяват насред пробата и убиват приложенията.
+          target: default
           arch: x86_64
           profile: pixel_c
+          cores: 4
+          ram-size: 4096M
           disable-animations: true
           script: node android/test/e2e.mjs qr-orders-device.apk "$RUNNER_TEMP/server" > android-e2e.log 2>&1
       - if: failure()
