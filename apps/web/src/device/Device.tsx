@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { BOARD_LIMITS, boardView, readyChipSpans, type BoardSnapshot, type I18nText } from '@qr/shared';
+import { hhmm } from '../lib/time';
 import { api, ApiError } from '../lib/api';
 import { beep, useLoad, useNow, useStream, safeStorage } from '../lib/hooks';
 import { I18nProvider, useI18n } from '../lib/i18n';
@@ -75,7 +76,6 @@ function Kitchen({ me }: { me: DeviceMe }) {
   const cards = orders.filter((o) => o.status !== 'ready' && (tab === 'all' || o.status === tab));
   const ready = orders.filter((o) => o.status === 'ready');
   const mins = (iso: string | null) => (iso ? Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 60000)) : 0);
-  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="kitchen">

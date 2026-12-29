@@ -2,6 +2,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttribute
 import QRCode from 'qrcode';
 import { LOCALES, type Locale } from '@qr/shared';
 import { useI18n } from '../lib/i18n';
+import { hhmm } from '../lib/time';
 import { api } from '../lib/api';
 
 type BtnKind = 'primary' | 'accent' | 'ghost' | 'danger' | 'success';
@@ -137,7 +138,7 @@ export function ItemImage({ url, name, size = 72 }: { url: string | null; name: 
 export function Clock() {
   const [now, setNow] = useState(new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 10_000); return () => clearInterval(t); }, []);
-  return <span className="clock">{now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}</span>;
+  return <span className="clock">{hhmm(now)}</span>;
 }
 
 export function LiveDot({ online }: { online: boolean }) {

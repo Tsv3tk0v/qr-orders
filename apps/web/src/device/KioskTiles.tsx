@@ -1,3 +1,4 @@
+import { hhmm } from '../lib/time';
 import { useState, type ReactNode } from 'react';
 import type { Locale } from '@qr/shared';
 import { useI18n } from '../lib/i18n';
@@ -67,7 +68,7 @@ export function TilesKiosk({ v }: { v: KioskView }) {
         <h1>{doneText.title}</h1>
         <p>{doneText.sub}</p>
         <div className={`kt-number${v.done.number > 99 ? ' is-long' : ''}`}><small>{t('cust.yourNumber')}</small><b>{v.done.number}</b>
-          <span>{me.business.name}, {new Date(v.done.createdAt).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}</span></div>
+          <span>{me.business.name}, {hhmm(v.done.createdAt)}</span></div>
         <div className="kt-watch"><i />{t('kiosk.watchScreen')}</div>
         <button className="kt-go" onClick={v.restart}>{t('common.done')}</button>
         <small className="kt-next">{t('kiosk.newIn', { s: Math.max(0, v.countdown) })}</small>

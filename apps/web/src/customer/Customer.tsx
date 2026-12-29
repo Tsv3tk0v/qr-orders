@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import type { I18nText, Locale } from '@qr/shared';
+import { hhmm } from '../lib/time';
 import { api } from '../lib/api';
 import { useCart, type Cart } from '../lib/cart';
 import { useItemOptions } from '../lib/options';
@@ -363,7 +364,7 @@ function Status({ ctx }: { ctx: BusinessCtx }) {
         <p className="muted">{t('cust.readyHint')}</p>
         <div className="card list">
           {o.readyAt && <div className="row-between"><span>{t('cust.preparedAt')}</span>
-            <span>{new Date(o.readyAt).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}</span></div>}
+            <span>{hhmm(o.readyAt)}</span></div>}
           <div className="row-between"><span>{t('cust.trackCode')}</span><span className="mono">{o.publicCode}</span></div>
         </div>
         {!gotIt && o.status === 'ready' && <div className="sticky-foot"><Button big className="grow" onClick={() => setGotIt(true)}>{t('cust.gotIt')}</Button></div>}

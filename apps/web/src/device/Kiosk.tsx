@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { hhmm } from '../lib/time';
 import { api, ApiError } from '../lib/api';
 import { useCart, type Cart, type CartLine } from '../lib/cart';
 import { useIdle, useLoad } from '../lib/hooks';
@@ -166,7 +167,7 @@ function LightKiosk({ v }: { v: KioskView }) {
         <p className="muted">{doneText.sub}</p>
         <p className="muted small upper">{t('cust.yourNumber')}</p>
         <div className="huge-number">{v.done.number}</div>
-        <p className="muted small">{me.business.name} · {new Date(v.done.createdAt).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}</p>
+        <p className="muted small">{me.business.name} · {hhmm(v.done.createdAt)}</p>
         <div className="alert alert-info">🖥 {t('kiosk.watchScreen')}</div>
         <Button big onClick={v.restart}>{t('common.done')}</Button>
         <p className="muted small">{t('kiosk.newIn', { s: Math.max(0, v.countdown) })}</p>

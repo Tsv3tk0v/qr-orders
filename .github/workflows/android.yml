@@ -101,13 +101,6 @@ jobs:
           script: node android/test/e2e.mjs qr-orders-device.apk "$RUNNER_TEMP/server" > android-e2e.log 2>&1
       - if: failure()
         run: node packaging/windows/test/annotate.mjs android-e2e.log
-      - name: ВРЕМЕННО снимки в клон
-        if: always()
-        continue-on-error: true
-        run: |
-          mkdir -p "$RUNNER_TEMP/s" && cp -r android-shots android-e2e.log "$RUNNER_TEMP/s/" || true
-          cd "$RUNNER_TEMP/s" && git init -q -b ci-shots-android && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm shots
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots-android
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-shots, path: 'android-shots/*.png', if-no-files-found: ignore }
