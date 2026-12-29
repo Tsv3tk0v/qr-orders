@@ -38,7 +38,8 @@ function dump() {
     return { text: at('text') || at('content-desc'), x: b ? (Number(b[1]) + Number(b[3])) / 2 : 0, y: b ? (Number(b[2]) + Number(b[4])) / 2 : 0 };
   }).filter((n) => n.text);
   // Системни прозорци, които човек затваря веднъж.
-  if (nodes.some((n) => /^Viewing full screen/.test(n.text))) { shot('tsyal-ekran'); tap(nodes.find((n) => n.text === 'Got it')); return []; }
+  const full = nodes.some((n) => /^Viewing full screen/i.test(n.text)) && nodes.find((n) => /^got it$/i.test(n.text));
+  if (full) { shot('tsyal-ekran'); tap(full); return []; }
   const wait = nodes.find((n) => n.text === 'Wait'); if (wait) { tap(wait); return []; }
   return nodes;
 }
