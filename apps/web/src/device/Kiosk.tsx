@@ -148,7 +148,7 @@ function LightKiosk({ v }: { v: KioskView }) {
         <div className="kiosk-hero">{heroImage && <img src={heroImage} alt="" />}</div>
         <Button big>{t('kiosk.tap')} ›</Button>
         <div className="row" onClick={(e) => e.stopPropagation()}><LangSwitch locales={me.business.enabledLocales} /></div>
-        <p className="muted small">{t('kiosk.footer')}</p>
+        {me.location.hasPrinter && <p className="muted small">{t('kiosk.footer')}</p>}
       </div>
     );
   }

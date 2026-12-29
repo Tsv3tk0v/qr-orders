@@ -5,10 +5,10 @@ import { createSocket } from 'node:dgram';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-const [msi1, msi2] = process.argv.slice(2);
+const [msi1, msi2] = process.argv.slice(2).map((p) => resolve(p)); // msiexec иска пълен път
 const DATA = join(process.env.ProgramData, 'QR Orders');
 const APP = join(process.env.ProgramFiles, 'QR Orders');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -119,8 +119,9 @@ step('сривове: сървърът и базата се вдигат сам�
 const nodePid = procs('node.exe')[0]; kill(nodePid);
 await until('нов процес', async () => { const p = procs('node.exe'); return p.length && p[0] !== nodePid; }); await healthy();
 assert.equal((await owner.get('/api/admin/orders')).json.length, 1);
-kill(Number(readFileSync(join(DATA, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]));
-await until('базата', async () => (await owner.get('/api/admin/orders')).json?.length === 1);
+const pgPid = () => Number(readFileSync(join(DATA, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
+const oldPg = pgPid(); kill(oldPg);
+await until('базата', async () => pgPid() !== oldPg && (await owner.get('/api/admin/orders')).json?.length === 1);
 ps('Stop-Service QrOrders'); assert.equal(procs('postgres.exe').length, 0, 'базата спира с услугата'); assert.equal(procs('node.exe').length, 0);
 ps('Start-Service QrOrders'); await healthy();
 

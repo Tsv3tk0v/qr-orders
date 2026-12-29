@@ -362,7 +362,7 @@ textarea.input { resize: vertical; }
   .two-col, .three-col { grid-template-columns: 1fr; }
   .table { display: block; overflow-x: auto; }
   .b-cols { grid-template-columns: 1fr; } .b-qr { flex-wrap: wrap; }
-  .kiosk-body { grid-template-columns: 1fr; } .kiosk-rail { flex-direction: row; overflow-x: auto; border-right: 0; }
+  .kiosk-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; } .kiosk-rail { flex-direction: row; overflow-x: auto; border-right: 0; }
 }
 
 /* Печат на бележка от браузъра (когато няма Android обвивка). */

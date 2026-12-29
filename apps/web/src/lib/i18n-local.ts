@@ -21,7 +21,7 @@ export const bgLocal = {
   'loc.sec': '{n} сек', 'loc.min': '{n} мин', 'loc.window': 'Време за поръчване след сканиране (мин)',
   'loc.windowHint': 'От 1 до 30 мин. Часовникът спира при „Изпрати поръчката“. Не важи за киоска.',
   'loc.kioskTheme': 'Тема на киоска', 'loc.kioskTheme.light': 'Бяла', 'loc.kioskTheme.tiles': 'Плочки',
-  'loc.paper': 'Ширина на хартията', 'loc.printerInHelper': 'Принтерът се избира лесно от „Помощник“.',
+  'loc.tabletsInHelper': 'Таблетите се свързват от', 'loc.paper': 'Ширина на хартията', 'loc.printerInHelper': 'Принтерът се избира лесно от „Помощник“.',
   'loc.printerMode': 'Бележка', 'loc.printerMode.raster': 'Картинка (препоръчва се)', 'loc.printerMode.text': 'Текст',
   // свързване на таблет
   'app.title': 'Свържете таблет', 'app.step1': 'Инсталирайте приложението', 'app.step1Hint': 'Ако браузърът предупреди, изберете „Запази“ (Keep). После отворете файла и разрешете инсталиране от този източник.',
@@ -108,7 +108,7 @@ export const enLocal: Record<keyof typeof bgLocal, string> = {
   'loc.sec': '{n} sec', 'loc.min': '{n} min', 'loc.window': 'Time to order after scanning (min)',
   'loc.windowHint': '1 to 30 min. The clock stops at “Send order”. Does not apply to the kiosk.',
   'loc.kioskTheme': 'Kiosk theme', 'loc.kioskTheme.light': 'White', 'loc.kioskTheme.tiles': 'Tiles',
-  'loc.paper': 'Paper width', 'loc.printerInHelper': 'The Assistant is the easy way to choose the printer.',
+  'loc.tabletsInHelper': 'Tablets are connected from the', 'loc.paper': 'Paper width', 'loc.printerInHelper': 'The Assistant is the easy way to choose the printer.',
   'loc.printerMode': 'Ticket', 'loc.printerMode.raster': 'Image (recommended)', 'loc.printerMode.text': 'Text',
   'app.title': 'Connect a tablet', 'app.step1': 'Install the app', 'app.step1Hint': 'If the browser warns you, choose “Keep”. Then open the file and allow installs from this source.',
   'app.download': 'Download the app', 'app.step2': 'Connect it to this server', 'app.step2Hint': 'Tap once the app is installed. The address is filled in for you.',

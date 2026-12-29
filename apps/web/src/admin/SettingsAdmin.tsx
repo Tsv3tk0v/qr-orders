@@ -176,20 +176,20 @@ export function Locations({ ctx }: { ctx: BusinessCtx }) {
     <div className="page">
       <h1>{t('loc.title')}</h1>
       <ErrorBox error={error} />
-      <div className="card row">
+      {ctx.localMode ? <Notice>{t('loc.tabletsInHelper')} <Link to="/admin/helper">{t('nav.helper')}</Link></Notice> : <div className="card row">
         <QrCode value={apkUrl} size={110} />
         <div className="grow">
           <h2>📱 {t('loc.app')}</h2>
           <p className="muted small">{t('loc.appHint')}</p>
           <a className="mono small" href={apkUrl}>{apkUrl}</a>
         </div>
-      </div>
+      </div>}
       {data?.locations.map((l) => {
-        const base = l.hostname ? `${scheme}//${l.hostname}${location.port ? `:${location.port}` : ''}` : location.origin;
+        const base = l.hostname && !ctx.localMode ? `${scheme}//${l.hostname}${location.port ? `:${location.port}` : ''}` : location.origin;
         return (
           <div key={l.id} className="card form-grid">
             <div className="row-between"><h2>📍 {l.name}</h2><Toggle checked={l.status === 'active'} onChange={(v) => patch(l.id, { status: v ? 'active' : 'inactive' })} label={t('loc.active')} /></div>
-            <p className="muted small">{t('loc.address')}: <a href={base} target="_blank" rel="noreferrer" className="mono">{base}</a></p>
+            {!ctx.localMode && <p className="muted small">{t('loc.address')}: <a href={base} target="_blank" rel="noreferrer" className="mono">{base}</a></p>}
             <div className="two-col">
               <div className="form-grid">
                 <Toggle checked={l.qrEnabled} onChange={(v) => patch(l.id, { qrEnabled: v })} label={t('loc.qr')} />
@@ -257,7 +257,7 @@ export function Locations({ ctx }: { ctx: BusinessCtx }) {
                   <td className="small muted">{d.revokedAt ? t('loc.revoked') : d.lastSeenAt ? `${t('loc.lastSeen')} ${new Date(d.lastSeenAt).toLocaleString('bg-BG')}` : t('loc.never')}</td>
                   <td>{code?.deviceId === d.id && <span className="pair-code mono">{code.code}</span>}</td>
                   <td className="row">
-                    <button className="link-btn" onClick={() => newCode(d.id)}>{t('loc.newCode')}</button>
+                    {!ctx.localMode && <button className="link-btn" onClick={() => newCode(d.id)}>{t('loc.newCode')}</button>}
                     {!d.revokedAt && <button className="link-btn danger" onClick={() => api.post(`/api/admin/devices/${d.id}/revoke`).then(reloadDevices)}>{t('loc.revoke')}</button>}
                   </td>
                 </tr>
@@ -266,11 +266,11 @@ export function Locations({ ctx }: { ctx: BusinessCtx }) {
             {code && devices?.some((d) => d.id === code.deviceId && d.locationId === l.id) && (
               <Notice kind="ok">{t('loc.pairingCode')}: <b className="mono pair-code">{code.code}</b> — {t('loc.pairingHint', { url: `${base}/device` })}</Notice>
             )}
-            <div className="row">
+            {!ctx.localMode && <div className="row">
               {(['kitchen', 'board', 'kiosk'] as const).map((k) => (
                 <Button key={k} kind="ghost" onClick={() => addDevice(l.id, k)}>+ {t(`device.kind.${k}`)}</Button>
               ))}
-            </div>
+            </div>}
           </div>
         );
       })}
