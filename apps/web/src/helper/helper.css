@@ -1,0 +1,21 @@
+/* „Помощник“: един поглед = работи ли и какво остава. Цветът носи само състоянието. */
+.h-pill { padding: 10px 18px; border-radius: 999px; font-weight: 800; }
+.h-pill.is-ok { background: #ddf3e4; color: #0d5c2c; } .h-pill.is-warn { background: #fff2d6; color: #7a5200; } .h-pill.is-error { background: #fde4e2; color: #8d1d16; }
+.h-next { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: center; text-decoration: none; background: var(--admin-side); color: #fff; border-radius: var(--radius); padding: 18px 24px; margin-bottom: 16px; }
+.h-next small { grid-column: 1; opacity: .75; font-weight: 700; } .h-next strong { grid-column: 1; font-size: 21px; line-height: 1.3; }
+.h-next span { grid-column: 2; grid-row: 1 / span 2; font-size: 28px; color: var(--accent); }
+.h-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.h-card { scroll-margin-top: 16px; } .h-card h2 { margin-bottom: 6px; } .h-card > .row { margin: 12px 0; }
+.h-check { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; line-height: 1.4; }
+.h-check > i, .h-steps i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 900; font-size: 14px; background: var(--surface); }
+.h-check.is-ok > i, .h-steps .is-ok i { background: #ddf3e4; color: #0d5c2c; } .h-check.is-warn > i { background: #ffe1a3; color: #7a5200; } .h-check.is-error > i { background: var(--danger); color: #fff; }
+.h-check.is-warn, .h-check.is-error { font-weight: 700; } .h-check.is-skip { color: var(--muted); }
+.h-check .link-btn { flex: none; font-size: 13px; }
+.h-connect { display: flex; gap: 18px; align-items: center; margin: 10px 0; } .h-connect .qr { flex: none; } .h-connect p { margin: 0 0 8px; }
+.h-pin { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--surface); border-radius: var(--radius-sm); padding: 12px 16px; margin: 12px 0; } .h-pin b { font-size: 28px; letter-spacing: .08em; }
+.h-list, .h-steps { list-style: none; margin: 10px 0 0; padding: 0; } .h-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .h-list small { display: block; }
+.h-steps li { display: flex; align-items: center; gap: 10px; padding: 6px 0; } .h-steps .is-wait { color: var(--muted); }
+.h-ask { margin-top: 10px; }
+.h-card details { margin-top: 12px; } .h-card summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+@media (max-width: 1000px) { .h-cols { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .h-connect { flex-direction: column; align-items: flex-start; } }

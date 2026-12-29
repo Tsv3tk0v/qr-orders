@@ -2,7 +2,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createPool } from './pool';
 
-const MIGRATIONS_DIR = process.env.QR_MIGRATIONS_DIR ?? fileURLToPath(new URL('../../../../db/migrations', import.meta.url));
+/** Чете се при пускане, не при зареждане: местният сървър задава папката, след като модулът вече е зареден. */
+const migrationsDir = () => process.env.QR_MIGRATIONS_DIR ?? fileURLToPath(new URL('../../../../db/migrations', import.meta.url));
 
 /** Пуска нови .sql файлове по ред на името, всеки в отделна транзакция. */
 export async function migrate(connectionString: string, log: (m: string) => void = () => {}): Promise<string[]> {
@@ -15,11 +16,12 @@ export async function migrate(connectionString: string, log: (m: string) => void
     await client.query('SELECT pg_advisory_lock(727274)');
     const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations');
     const done = new Set(rows.map((r) => r.name));
-    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
+    const dir = migrationsDir();
+    const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
     const applied: string[] = [];
     for (const file of files) {
       if (done.has(file)) continue;
-      const sql = await readFile(`${MIGRATIONS_DIR}/${file}`, 'utf8');
+      const sql = await readFile(`${dir}/${file}`, 'utf8');
       await client.query('BEGIN');
       try {
         await client.query(sql);

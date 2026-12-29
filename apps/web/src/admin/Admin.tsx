@@ -5,13 +5,15 @@ import { api } from '../lib/api';
 import { useLoad } from '../lib/hooks';
 import { useI18n, type TKey } from '../lib/i18n';
 import { logoFor } from '../lib/theme';
-import { Button, ErrorBox, Field, Input, LangSwitch, Logo, Notice, Toggle } from '../components/ui';
+import { Button, ErrorBox, Field, Input, LangSwitch, Logo, Notice, QrCode, Toggle } from '../components/ui';
 import { AuthGate, type Me } from './Login';
 import { Components, Filters, Import, MenuPage } from './MenuAdmin';
 import { Appearance, Locations } from './SettingsAdmin';
+import { Helper } from '../helper/Helper';
 import type { BusinessCtx } from '../App';
 
-const NAV: { to: string; key: TKey; icon: string; perm: string }[] = [
+const NAV: { to: string; key: TKey; icon: string; perm: string; local?: boolean }[] = [
+  { to: 'helper', key: 'nav.helper', icon: '🧭', perm: 'settings.manage', local: true },
   { to: '', key: 'nav.dashboard', icon: '📊', perm: 'orders.handle' },
   { to: 'orders', key: 'nav.orders', icon: '🧾', perm: 'orders.handle' },
   { to: 'menu', key: 'nav.menu', icon: '🍽', perm: 'menu.manage' },
@@ -43,7 +45,7 @@ function Layout({ ctx, me }: { ctx: BusinessCtx; me: Me }) {
           <div><strong>{ctx.business.name}</strong><small>{t('nav.business')}</small></div>
         </div>
         <nav onClick={() => setMenuOpen(false)}>
-          {NAV.filter((n) => can(n.perm)).map((n) => (
+          {NAV.filter((n) => can(n.perm) && (!n.local || ctx.localMode)).map((n) => (
             <NavLink key={n.to} to={`/admin/${n.to}`} end={n.to === ''}>{n.icon} {t(n.key)}</NavLink>
           ))}
         </nav>
@@ -57,16 +59,17 @@ function Layout({ ctx, me }: { ctx: BusinessCtx; me: Me }) {
       <main className="admin-main">
         <Routes>
           <Route index element={<Dashboard />} />
+          {ctx.localMode && <Route path="helper" element={<Helper />} />}
           <Route path="orders" element={<Orders />} />
           <Route path="menu" element={<MenuPage />} />
           <Route path="filters" element={<Filters />} />
           <Route path="components" element={<Components />} />
-          <Route path="import" element={<Import />} />
+          <Route path="import" element={<Import local={ctx.localMode} />} />
           <Route path="appearance" element={<Appearance ctx={ctx} />} />
-          <Route path="locations" element={<Locations />} />
+          <Route path="locations" element={<Locations ctx={ctx} />} />
           <Route path="users" element={<Users me={me} />} />
           <Route path="blacklist" element={<Blacklist />} />
-          <Route path="security" element={<Security />} />
+          <Route path="security" element={<Security me={me} />} />
           <Route path="reports" element={<Reports />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
@@ -284,7 +287,38 @@ function Users({ me }: { me: Me }) {
   );
 }
 
-function Security() {
+/** Двуфакторен вход по избор (местен вариант; в облака е задължителен и е включен при първия вход). */
+function TwoFactor({ enabled }: { enabled: boolean }) {
+  const { t } = useI18n();
+  const [on, setOn] = useState(enabled);
+  const [enroll, setEnroll] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const start = () => { setError(null); api.post<{ secret: string; otpauthUrl: string }>('/api/auth/2fa/enroll').then(setEnroll).catch(setError); };
+  const confirmCode = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null);
+    try { await api.post('/api/auth/2fa', { code }); setOn(true); setEnroll(null); } catch (err) { setError(err); }
+  };
+  return (
+    <form className="card form-grid" onSubmit={confirmCode}>
+      <h2>{t('sec.twofa')}</h2>
+      <p className="muted">{t(on ? 'sec.twofaOn' : 'sec.twofaOff')}</p>
+      {!on && !enroll && <div><Button type="button" kind="ghost" onClick={start}>{t('sec.twofaEnable')}</Button></div>}
+      {enroll && (
+        <>
+          <p className="muted">{t('auth.enrollHint')}</p>
+          <QrCode value={enroll.otpauthUrl} size={200} />
+          <p className="muted small">{t('auth.manualKey')}: <code className="mono">{enroll.secret.match(/.{1,4}/g)?.join(' ')}</code></p>
+          <Field label={t('auth.code')}><Input className="code-input" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></Field>
+          <Button disabled={code.length !== 6}>{t('auth.confirm')}</Button>
+        </>
+      )}
+      <ErrorBox error={error} />
+    </form>
+  );
+}
+
+function Security({ me }: { me: Me }) {
   const { t } = useI18n();
   const { data: log, error: logErr } = useLoad<{ id: string; action: string; actorEmail: string | null; ip: string | null; createdAt: string; targetType: string | null }[]>('/api/admin/audit');
   const [pw, setPw] = useState({ current: '', next: '' });
@@ -305,6 +339,7 @@ function Security() {
         {ok && <Notice kind="ok">{t('common.saved')}</Notice>}
         <Button>{t('common.save')}</Button>
       </form>
+      <TwoFactor enabled={me.user.totpEnabled} />
       {!logErr && (
         <>
           <h2>{t('sec.audit')}</h2>

@@ -1,9 +1,11 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { formatPrice, pickText, type I18nText, type Locale } from '@qr/shared';
 import { safeStorage } from './hooks';
+import { bgLocal, enLocal } from './i18n-local';
 
 /** Всички текстове на интерфейса. Нищо не се пише твърдо в компонентите. */
 const bg = {
+  ...bgLocal,
   // общи
   'common.save': 'Запази', 'common.cancel': 'Отмени', 'common.delete': 'Изтрий', 'common.add': 'Добави',
   'common.edit': 'Промени', 'common.close': 'Затвори', 'common.back': 'Назад', 'common.next': 'Напред',
@@ -62,7 +64,7 @@ const bg = {
   'device.code': 'Код', 'device.pair': 'Свържи', 'device.unpaired': 'Устройството не е свързано или е отнето.',
   'device.kind.kitchen': 'Кухня', 'device.kind.board': 'Табло', 'device.kind.kiosk': 'Киоск',
   // админ — навигация
-  'nav.dashboard': 'Табло', 'nav.orders': 'Поръчки', 'nav.menu': 'Меню', 'nav.filters': 'Филтри на менюто',
+  'nav.dashboard': 'Днес', 'nav.orders': 'Поръчки', 'nav.menu': 'Меню', 'nav.filters': 'Филтри на менюто',
   'nav.components': 'Добавки и „без“', 'nav.import': 'Импорт на артикули', 'nav.appearance': 'Външен вид',
   'nav.locations': 'Обекти и устройства', 'nav.users': 'Потребители', 'nav.security': 'Сигурност',
   'nav.reports': 'Отчети и имейли', 'nav.blacklist': 'Черен списък', 'nav.logout': 'Изход', 'nav.business': 'Бизнес',
@@ -190,6 +192,7 @@ const bg = {
 type Dict = Record<keyof typeof bg, string>;
 
 const en: Dict = {
+  ...enLocal,
   'common.save': 'Save', 'common.cancel': 'Cancel', 'common.delete': 'Delete', 'common.add': 'Add',
   'common.edit': 'Edit', 'common.close': 'Close', 'common.back': 'Back', 'common.next': 'Next',
   'common.loading': 'Loading…', 'common.yes': 'Yes', 'common.no': 'No', 'common.search': 'Search',
@@ -242,7 +245,7 @@ const en: Dict = {
   'device.pairTitle': 'Connect this device', 'device.pairHint': 'Enter the 6-digit code from the admin panel (Locations and devices).',
   'device.code': 'Code', 'device.pair': 'Connect', 'device.unpaired': 'This device is not connected or was revoked.',
   'device.kind.kitchen': 'Kitchen', 'device.kind.board': 'Board', 'device.kind.kiosk': 'Kiosk',
-  'nav.dashboard': 'Dashboard', 'nav.orders': 'Orders', 'nav.menu': 'Menu', 'nav.filters': 'Menu filters',
+  'nav.dashboard': 'Today', 'nav.orders': 'Orders', 'nav.menu': 'Menu', 'nav.filters': 'Menu filters',
   'nav.components': 'Extras and “without”', 'nav.import': 'Item import', 'nav.appearance': 'Appearance',
   'nav.locations': 'Locations and devices', 'nav.users': 'Users', 'nav.security': 'Security',
   'nav.reports': 'Reports and emails', 'nav.blacklist': 'Blacklist', 'nav.logout': 'Sign out', 'nav.business': 'Business',

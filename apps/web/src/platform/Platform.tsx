@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/hooks';
 import { useI18n } from '../lib/i18n';
@@ -6,13 +6,73 @@ import { Button, ErrorBox, Field, Input, LangSwitch, Notice, Toggle } from '../c
 import { AuthGate } from '../admin/Login';
 
 export function Platform({ baseDomain }: { baseDomain: string }) {
-  const { data: status } = useLoad<{ needsSetup: boolean; localMode: boolean }>('/api/setup/status');
+  const { data: status } = useLoad<{ needsSetup: boolean; localMode: boolean; native: boolean; onServer: boolean }>('/api/setup/status');
   const [setupDone, setSetupDone] = useState(false);
   if (!status) return null;
+  if (status.native) return status.onServer ? <NativeSetup /> : <SetupElsewhere />;
   // Офлайн режим: след настройката същият адрес вече е бизнесът → към админ панела.
   if (status.needsSetup && !setupDone) return <Setup local={status.localMode}
     onDone={() => (status.localMode ? location.assign('/admin') : setSetupDone(true))} />;
   return <AuthGate>{() => <Businesses baseDomain={baseDomain} />}</AuthGate>;
+}
+
+/** Първо отваряне на местния сървър: на самия компютър, без код (реш. 25). След него — „Помощник“. */
+function NativeSetup() {
+  const { t } = useI18n();
+  const [f, setF] = useState({ businessName: '', email: '', password: '' });
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null); setBusy(true);
+    try {
+      await api.post('/api/setup', f);
+      await api.post('/api/auth/login', { email: f.email, password: f.password });
+      location.assign('/admin/helper');
+    } catch (err) { setError(err); setBusy(false); }
+  };
+  const restore = async (file: File) => {
+    setError(null); setBusy(true);
+    try { await api.uploadBackup('/api/setup/restore', file); setRestoring(true); } catch (err) { setError(err); } finally { setBusy(false); }
+  };
+  // Сървърът се пуска наново с данните от архива: чакаме бизнеса да се появи.
+  useEffect(() => {
+    if (!restoring) return;
+    const iv = setInterval(() => {
+      api.get<{ kind: string }>('/api/context').then((c) => { if (c.kind === 'business') location.assign('/admin'); }).catch(() => {});
+    }, 1500);
+    return () => clearInterval(iv);
+  }, [restoring]);
+  return (
+    <div className="auth-page">
+      <div className="auth-top"><LangSwitch /></div>
+      <form className="auth-card" onSubmit={submit}>
+        <h1>{t('setup.nativeTitle')}</h1>
+        {restoring ? <Notice>{t('setup.restoring')}</Notice> : (
+          <>
+            <p className="muted">{t('setup.nativeHint')}</p>
+            <Field label={t('setup.business')}><Input required autoFocus maxLength={120} value={f.businessName} onChange={(e) => setF({ ...f, businessName: e.target.value })} /></Field>
+            <Field label={t('auth.email')}><Input type="email" autoComplete="username" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+            <Field label={t('setup.password')}><Input type="password" autoComplete="new-password" minLength={10} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+            <ErrorBox error={error} />
+            <Button big disabled={busy}>{t('setup.go')}</Button>
+            <label className="link-btn center">{t('setup.haveBackup')}
+              <input type="file" accept=".qrbackup" hidden disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; if (file) void restore(file); e.target.value = ''; }} /></label>
+          </>
+        )}
+      </form>
+    </div>
+  );
+}
+
+/** Таблет или телефон, отворен преди настройката: казва къде да се направи и продължава сам след нея. */
+function SetupElsewhere() {
+  const { t } = useI18n();
+  useEffect(() => {
+    const iv = setInterval(() => { api.get<{ kind: string }>('/api/context').then((c) => { if (c.kind === 'business') location.reload(); }).catch(() => {}); }, 4000);
+    return () => clearInterval(iv);
+  }, []);
+  return <div className="cust-center"><div><h1>{t('setup.elsewhereTitle')}</h1><p className="muted">{t('setup.elsewhereHint')}</p></div></div>;
 }
 
 function Setup({ onDone, local }: { onDone: () => void; local: boolean }) {

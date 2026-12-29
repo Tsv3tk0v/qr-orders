@@ -313,10 +313,12 @@ interface ImportSettings { autoApproveNew: boolean; missingItems: 'keep' | 'hide
 interface Run { id: string; filename: string; status: string; created: number; updated: number; errorCount: number;
   errors: { row: number; code: string; value?: string }[]; preview: string; createdAt: string; source: string }
 
-export function Import() {
+export function Import({ local }: { local: boolean }) {
   const { t, tx } = useI18n();
   const { data: s, reload: reloadS } = useLoad<ImportSettings>(`${M}/import/settings`);
   const { data: runs, reload } = useLoad<Run[]>(`${M}/import/runs`);
+  // Местен вариант: файловете идват от папка на самия компютър, не по SFTP.
+  const { data: helper } = useLoad<{ importDir: string | null }>(local ? '/api/helper/status' : null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -339,8 +341,8 @@ export function Import() {
         <div>
           {s && (
             <div className="card form-grid">
-              <Toggle checked={s.sftpEnabled} onChange={(v) => save({ sftpEnabled: v })} label={<strong>📥 {t('import.auto')}</strong>} />
-              <p className="muted small">{t('import.folders')}</p>
+              <Toggle checked={s.sftpEnabled} onChange={(v) => save({ sftpEnabled: v })} label={<strong>📥 {t(local ? 'import.autoLocal' : 'import.auto')}</strong>} />
+              <p className="muted small">{helper?.importDir ? t('import.folderLocal', { dir: helper.importDir }) : t('import.folders')}</p>
               <Field label={t('import.encoding')}>
                 <Segmented value={s.encoding} onChange={(v) => save({ encoding: v })} options={[
                   { value: 'auto', label: t('import.encoding.auto') }, { value: 'utf-8', label: 'UTF-8' }, { value: 'windows-1251', label: 'Windows-1251' }]} />

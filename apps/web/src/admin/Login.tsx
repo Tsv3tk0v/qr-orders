@@ -5,7 +5,7 @@ import { Button, ErrorBox, Field, Input, LangSwitch, QrCode } from '../component
 
 export interface Me {
   stage: 'enroll_2fa' | 'verify_2fa' | 'active';
-  user: { id: string; email: string; name: string; role: string };
+  user: { id: string; email: string; name: string; role: string; totpEnabled: boolean };
   permissions: string[];
 }
 
@@ -41,8 +41,9 @@ function Login({ me, onDone }: { me: Me | null; onDone: () => void }) {
     } finally { setBusy(false); }
   };
   const submitPassword = (e: React.FormEvent) => { e.preventDefault(); void run(async () => {
-    const r = await api.post<{ stage: 'enroll_2fa' | 'verify_2fa' }>('/api/auth/login', { email, password });
-    setStage(r.stage);
+    const r = await api.post<{ stage: Me['stage'] }>('/api/auth/login', { email, password });
+    // Местният сървър не изисква втори фактор, освен ако собственикът сам не го е включил (реш. 25).
+    if (r.stage === 'active') onDone(); else setStage(r.stage);
   }); };
   const submitCode = (e: React.FormEvent) => { e.preventDefault(); void run(async () => {
     await api.post('/api/auth/2fa', { code });

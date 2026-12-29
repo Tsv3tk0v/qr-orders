@@ -1,33 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { BOARD_LIMITS, boardView, readyChipSpans, type BoardSnapshot, type BrandTokens, type I18nText, type Locale } from '@qr/shared';
+import { BOARD_LIMITS, boardView, readyChipSpans, type BoardSnapshot, type I18nText } from '@qr/shared';
 import { api, ApiError } from '../lib/api';
-import { beep, useIdle, useLoad, useNow, useStream, safeStorage } from '../lib/hooks';
+import { beep, useLoad, useNow, useStream, safeStorage } from '../lib/hooks';
 import { I18nProvider, useI18n } from '../lib/i18n';
 import { applyBrand, logoFor } from '../lib/theme';
-import { useCart } from '../lib/cart';
-import { Button, Clock, ErrorBox, Input, ItemImage, LangSwitch, LiveDot, Logo, QrCode, Stepper } from '../components/ui';
-import { cartTotal, ItemSheet, lineTotal, type MenuItem, type PublicMenu } from '../customer/Customer';
-
-interface DeviceMe {
-  device: { id: string; kind: 'kitchen' | 'board' | 'kiosk'; name: string };
-  location: { id: string; name: string; qrEnabled: boolean; kioskEnabled: boolean; printerHost: string | null; printerPort: number };
-  business: { name: string; theme: 'light' | 'classic'; defaultLocale: Locale; enabledLocales: Locale[]; brand: BrandTokens };
-}
-
-declare global {
-  interface Window {
-    /** Мост от Android обвивката (печат по LAN). */
-    QRBridge?: { printEscPos(host: string, port: number, base64: string): boolean };
-  }
-}
+import { Clock, ErrorBox, LangSwitch, LiveDot, Logo, QrCode } from '../components/ui';
+import { Kiosk } from './Kiosk';
+import { useCornerTaps, usePing, type DeviceMe } from './shared';
 
 /** Общо за кухня, табло и киоск: зарежда устройството; ако не е свързано → /device. */
 export function DeviceScreen({ kind }: { kind: DeviceMe['device']['kind'] }) {
-  const { data, error } = useLoad<DeviceMe>('/api/device/me');
+  const { data, error, reload } = useLoad<DeviceMe>('/api/device/me');
+  const nav = useNavigate();
+  useCornerTaps(() => nav('/device?change=1'));
+  // Таблетът може да тръгне преди сървъра (сутрин, след спиране на тока) — опитва, докато стане.
+  const waiting = Boolean(error) && !data && !(error instanceof ApiError && error.status < 500);
+  useEffect(() => {
+    if (!waiting) return;
+    const iv = setInterval(reload, 5000);
+    return () => clearInterval(iv);
+  }, [waiting, reload]);
   useEffect(() => { if (data) applyBrand(data.business.brand, data.business.theme); }, [data]);
   if (error instanceof ApiError && error.status === 401) return <Navigate to="/device" replace />;
-  if (error) return <div className="cust-center"><ErrorBox error={error} /></div>;
+  if (error && !data) return <div className="cust-center"><ErrorBox error={error} /></div>;
   if (!data) return null;
   if (data.device.kind !== kind) return <Navigate to={`/${data.device.kind}`} replace />;
   return (
@@ -36,34 +32,6 @@ export function DeviceScreen({ kind }: { kind: DeviceMe['device']['kind'] }) {
       {kind === 'board' && <Board me={data} />}
       {kind === 'kiosk' && <Kiosk me={data} />}
     </I18nProvider>
-  );
-}
-
-export function Pair() {
-  const { t } = useI18n();
-  const nav = useNavigate();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<unknown>(null);
-  // Вече свързано устройство (напр. след рестарт на таблета) отива направо на екрана си.
-  useEffect(() => {
-    api.get<DeviceMe>('/api/device/me').then((d) => nav(`/${d.device.kind}`, { replace: true })).catch(() => {});
-  }, [nav]);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const d = await api.post<{ kind: string }>('/api/device/pair', { code });
-      nav(`/${d.kind}`, { replace: true });
-    } catch (err) { setError(err); }
-  };
-  return (
-    <form className="auth-card" onSubmit={submit}>
-      <h1>{t('device.pairTitle')}</h1>
-      <p className="muted">{t('device.pairHint')}</p>
-      <Input className="code-input" inputMode="numeric" autoFocus maxLength={6} value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000" />
-      <ErrorBox error={error} />
-      <Button big disabled={code.length !== 6}>{t('device.pair')}</Button>
-    </form>
   );
 }
 
@@ -78,6 +46,7 @@ interface KOrder {
 function Kitchen({ me }: { me: DeviceMe }) {
   const { t, text, err } = useI18n();
   const { data, online } = useStream<{ orders: KOrder[] }>('/api/device/stream');
+  const { lost, printerError } = usePing(me);
   const [tab, setTab] = useState<'all' | 'pending' | 'accepted' | 'ready'>('all');
   const store = safeStorage('local');
   const [sound, setSound] = useState(store.get('kitchen-sound') !== 'off');
@@ -115,13 +84,15 @@ function Kitchen({ me }: { me: DeviceMe }) {
           </button>
         ))}
         <span className="grow" />
-        <LiveDot online={online} />
+        <LiveDot online={online && !lost} />
         <button className="k-icon" title={t('kitchen.sound')} onClick={() => { setSound(!sound); store.set('kitchen-sound', sound ? 'off' : 'on'); }}>
           {sound ? '🔊' : '🔇'}
         </button>
         <LangSwitch locales={me.business.enabledLocales} />
         <Clock />
       </header>
+      {lost && <div className="k-error">{t('help.lost')}</div>}
+      {!lost && printerError && printerError !== 'printer_not_set' && <div className="k-error">🖨 {t('kitchen.printer')} {err({ code: printerError })}</div>}
       {error && <div className="k-error">{error}</div>}
       <main className="k-grid">
         {(tab === 'ready' ? ready : cards).map((o) => {
@@ -190,13 +161,14 @@ function Kitchen({ me }: { me: DeviceMe }) {
 function Board({ me }: { me: DeviceMe }) {
   const { t } = useI18n();
   const { data, online } = useStream<BoardSnapshot>('/api/device/stream');
-  const [qr, setQr] = useState<{ url: string; secondsLeft: number; at: number } | null>(null);
+  usePing(me);
+  const [qr, setQr] = useState<{ url: string; secondsLeft: number; period: number; at: number } | null>(null);
   const now = useNow(500);
 
   useEffect(() => {
     if (!me.location.qrEnabled) return;
     let timer: ReturnType<typeof setTimeout>;
-    const load = () => api.get<{ url: string; secondsLeft: number }>('/api/device/qr')
+    const load = () => api.get<{ url: string; secondsLeft: number; period: number }>('/api/device/qr')
       .then((q) => { setQr({ ...q, at: Date.now() }); timer = setTimeout(load, q.secondsLeft * 1000 + 300); })
       .catch(() => { timer = setTimeout(load, 5000); });
     load();
@@ -249,176 +221,12 @@ function Board({ me }: { me: DeviceMe }) {
           </div>
           <div className="b-timer">
             <small>{t('board.codeChanges')}</small>
-            <b>0:{String(left).padStart(2, '0')}</b>
-            <span className="b-bar"><i style={{ width: `${(left / 30) * 100}%` }} /></span>
+            <b>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b>
+            <span className="b-bar"><i style={{ width: `${(left / (qr.period || 60)) * 100}%` }} /></span>
             <small>{t('board.onlyHere')}</small>
           </div>
         </footer>
       )}
-    </div>
-  );
-}
-
-// --- Киоск -----------------------------------------------------------------------
-
-function Kiosk({ me }: { me: DeviceMe }) {
-  const { t, text, price, locale, setLocale } = useI18n();
-  const { data: menu, error: menuErr, reload } = useLoad<PublicMenu>('/api/menu');
-  const cart = useCart('kiosk', false);
-  const [step, setStep] = useState<'start' | 'menu' | 'cart' | 'done'>('start');
-  const [cat, setCat] = useState<string | null>(null);
-  const [open, setOpen] = useState<MenuItem | null>(null);
-  const [done, setDone] = useState<{ number: number; createdAt: string; printed: boolean } | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [countdown, setCountdown] = useState(12);
-  const [offline, setOffline] = useState(!navigator.onLine);
-  const byId = useMemo(() => new Map(menu?.items.map((i) => [i.id, i]) ?? []), [menu]);
-
-  const restart = () => { cart.clear(); setStep('start'); setOpen(null); setDone(null); setError(null); setLocale(me.business.defaultLocale); reload(); };
-  useIdle(90_000, restart, step === 'menu' || step === 'cart');
-  useEffect(() => {
-    const on = () => setOffline(false); const off = () => setOffline(true);
-    window.addEventListener('online', on); window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-  useEffect(() => {
-    if (step !== 'done') return;
-    setCountdown(12);
-    const iv = setInterval(() => setCountdown((c) => { if (c <= 1) { restart(); return 12; } return c - 1; }), 1000);
-    return () => clearInterval(iv);
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const categories = menu?.categories ?? [];
-  const current = cat ?? categories[0]?.id ?? null;
-  const shown = current ? (categories.find((c) => c.id === current)?.itemIds ?? []).map((id) => byId.get(id)).filter(Boolean) as MenuItem[]
-    : menu?.items ?? [];
-  const count = cart.lines.reduce((s, l) => s + l.qty, 0);
-
-  const order = async () => {
-    setBusy(true); setError(null);
-    try {
-      const r = await api.post<{ order: { number: number; createdAt: string }; ticket: { escposBase64: string; printer: { host: string; port: number } | null } }>(
-        '/api/device/kiosk/orders', { lines: cart.toApi(), locale });
-      let printed = false;
-      if (r.ticket.printer && window.QRBridge) {
-        try { printed = window.QRBridge.printEscPos(r.ticket.printer.host, r.ticket.printer.port, r.ticket.escposBase64); } catch { printed = false; }
-      }
-      if (!printed && !window.QRBridge) { setTimeout(() => window.print(), 300); printed = true; }
-      setDone({ number: r.order.number, createdAt: r.order.createdAt, printed });
-      cart.clear();
-      setStep('done');
-    } catch (e) { setError(e); } finally { setBusy(false); }
-  };
-
-  if (offline || menuErr) {
-    return <div className="kiosk kiosk-start"><h1>{t('kiosk.offline')}</h1></div>;
-  }
-  if (step === 'start') {
-    return (
-      <div className="kiosk kiosk-start" onClick={() => setStep('menu')}>
-        <Logo url={logoFor(me.business.brand, false)} name={me.business.name} size={72} />
-        <p className="muted">{me.business.name}</p>
-        <h1>{t('kiosk.orderHere')}</h1>
-        <p className="muted">{t('kiosk.subtitle')}</p>
-        <div className="kiosk-hero">{menu?.items.find((i) => i.badgeHit)?.imageUrl && <img src={menu.items.find((i) => i.badgeHit)!.imageUrl!} alt="" />}</div>
-        <Button big>{t('kiosk.tap')} ›</Button>
-        <div className="row" onClick={(e) => e.stopPropagation()}><LangSwitch locales={me.business.enabledLocales} /></div>
-        <p className="muted small">{t('kiosk.footer')}</p>
-      </div>
-    );
-  }
-  const head = (
-    <header className="kiosk-head">
-      <span className="row"><Logo url={logoFor(me.business.brand, false)} name={me.business.name} size={32} /><strong>{me.business.name}</strong></span>
-      <span className="row"><LangSwitch locales={me.business.enabledLocales} /><button className="btn btn-ghost btn-sm" onClick={restart}>↻ {t('kiosk.restart')}</button></span>
-    </header>
-  );
-  if (step === 'done' && done) {
-    return (
-      <div className="kiosk kiosk-done">
-        <div className="big-check dark">✓</div>
-        <h1>{done.printed ? t('kiosk.takeTicket') : t('kiosk.printFailed')}</h1>
-        <p className="muted">{t('kiosk.sentToKitchen')}</p>
-        <p className="muted small upper">{t('cust.yourNumber')}</p>
-        <div className="huge-number">{done.number}</div>
-        <p className="muted small">{me.business.name} · {new Date(done.createdAt).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}</p>
-        <div className="alert alert-info">🖥 {t('kiosk.watchScreen')}</div>
-        <Button big onClick={restart}>{t('common.done')}</Button>
-        <p className="muted small">{t('kiosk.newIn', { s: countdown })}</p>
-        <div className="print-only ticket">
-          <h2>{me.business.name}</h2><p>{me.location.name}</p><hr /><p>{t('cust.yourNumber')}</p>
-          <div className="ticket-num">{done.number}</div><hr /><p>{t('kiosk.notFiscal')}</p>
-        </div>
-      </div>
-    );
-  }
-  if (step === 'cart') {
-    return (
-      <div className="kiosk">
-        {head}
-        <main className="kiosk-cart">
-          <h1>{t('kiosk.yourOrder')}</h1>
-          {cart.lines.map((l) => {
-            const item = byId.get(l.itemId);
-            if (!item) return null;
-            return (
-              <div key={l.key} className="cart-line">
-                <ItemImage url={item.imageUrl} name={text(item.name)} size={64} />
-                <div className="grow">
-                  <strong>{text(item.name)}</strong>
-                  {l.addons.length > 0 && <div className="muted small">+ {l.addons.map((a) => text(item.addons.find((x) => x.id === a.componentId)?.name ?? {})).join(', + ')}</div>}
-                  {l.removed.length > 0 && <div className="muted small">{t('cust.noWord')} {l.removed.map((r) => text(item.base.find((b) => b.id === r)?.name ?? {}).toLowerCase()).join(', ')}</div>}
-                </div>
-                <div className="col-end"><strong>{price(lineTotal(item, l.qty, l.addons))}</strong><Stepper value={l.qty} onChange={(q) => cart.setQty(l.key, q)} /></div>
-              </div>
-            );
-          })}
-          <div className="cart-total"><span>{t('common.total')}</span><strong>{price(cartTotal(cart, byId))}</strong></div>
-          <div className="alert alert-info">🖨 {t('kiosk.printHint')}</div>
-          <ErrorBox error={error} />
-        </main>
-        <footer className="kiosk-foot">
-          <Button kind="ghost" big onClick={() => setStep('menu')}>‹ {t('cust.menu')}</Button>
-          <Button big className="grow" disabled={busy || count === 0} onClick={order}>
-            <span>{t('kiosk.order')}</span><span>{price(cartTotal(cart, byId))}</span>
-          </Button>
-        </footer>
-      </div>
-    );
-  }
-  return (
-    <div className="kiosk">
-      {head}
-      <div className="kiosk-body">
-        <nav className="kiosk-rail">
-          {categories.map((c) => <button key={c.id} className={c.id === current ? 'is-on' : ''} onClick={() => setCat(c.id)}>{text(c.name)}</button>)}
-        </nav>
-        <main className="kiosk-main">
-          <h1>{current ? text(categories.find((c) => c.id === current)!.name) : t('cust.menu')}</h1>
-          <p className="muted small">{t('kiosk.addonsAfter')}</p>
-          <div className="kiosk-grid">
-            {shown.map((i) => (
-              <button key={i.id} className="kiosk-card" onClick={() => setOpen(i)}>
-                {i.badgeHit && <span className="badge-hit">{t('kiosk.hit')}</span>}
-                <ItemImage url={i.imageUrl} name={text(i.name)} size={140} />
-                <strong>{text(i.name)}</strong>
-                <span>{price(i.priceCents)}</span>
-                <span className="plus plus-dark">+</span>
-              </button>
-            ))}
-          </div>
-        </main>
-      </div>
-      {count > 0 && (
-        <footer className="kiosk-foot">
-          <div className="kiosk-summary" onClick={() => setStep('cart')}>
-            <div><strong>{t('kiosk.yourOrder')}</strong><small>{t('kiosk.items', { n: count })} · {price(cartTotal(cart, byId))}</small></div>
-            <span className="btn btn-light">{t('kiosk.toOrder')} ›</span>
-          </div>
-        </footer>
-      )}
-      {open && <ItemSheet item={open} allowNote={false} onClose={() => setOpen(null)} onAdd={(l) => { cart.add(l); setOpen(null); }} />}
     </div>
   );
 }

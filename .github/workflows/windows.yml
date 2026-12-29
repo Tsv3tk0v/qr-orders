@@ -32,18 +32,18 @@ jobs:
               packaging/windows/build.ps1 -Version "$v.${{ github.run_number }}" *>&1 | Tee-Object -FilePath build.log -Append
             }
           } catch { $_ | Out-String | Add-Content build.log; throw }
+      # Изходът отива направо във файл: през тръба стъпката би чакала и осиротелите процеси на базата.
       - name: Тестове на местния сървър с базата от инсталатора
-        shell: pwsh
+        shell: cmd
+        timeout-minutes: 12
         env: { QR_SKIP_DB_SETUP: '1', NO_COLOR: '1' }
         run: |
-          $env:QR_PG_BIN = "$pwd\dist-msi\stage\pgsql\bin"
-          pnpm --filter @qr/api exec vitest run test/native.test.ts *>&1 | Tee-Object -FilePath native.log
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          set QR_PG_BIN=%CD%\dist-msi\stage\pgsql\bin
+          pnpm --filter @qr/api exec vitest run --reporter=verbose test/native.test.ts > native.log 2>&1
       - name: Пълен път на Windows
-        shell: pwsh
-        run: |
-          node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-1.0.${{ github.run_number }}.msi dist-msi/QR-Orders-1.1.${{ github.run_number }}.msi *>&1 | Tee-Object -FilePath e2e.log
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        shell: cmd
+        timeout-minutes: 15
+        run: node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-1.0.${{ github.run_number }}.msi dist-msi/QR-Orders-1.1.${{ github.run_number }}.msi > e2e.log 2>&1
       - if: failure()
         run: node packaging/windows/test/annotate.mjs build.log native.log e2e.log
       - uses: actions/upload-artifact@v4

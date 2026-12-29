@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { BOARD_LIMITS, contrastRatio, DEFAULT_BRAND, FONTS, MIN_CONTRAST, validateBrand, type BrandTokens, type Locale, type Theme } from '@qr/shared';
+import { Link } from 'react-router-dom';
+import { BOARD_LIMITS, contrastRatio, DEFAULT_BRAND, FONTS, KIOSK_THEMES, MIN_CONTRAST, ORDER_WINDOW, QR_PERIODS, validateBrand,
+  type BrandTokens, type KioskTheme, type Locale, type QrPeriod, type Theme } from '@qr/shared';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/hooks';
 import { useI18n, type TKey } from '../lib/i18n';
@@ -12,6 +14,8 @@ interface LocationRow {
   qrEnabled: boolean; kioskEnabled: boolean; qrAutoAccept: boolean; kioskAutoAccept: boolean;
   printerHost: string | null; printerPort: number; printerCodepage: number; ticketQr: boolean; prepMinutesEstimate: number;
   boardReadyMinutes: number; boardReadyMax: 3 | 6;
+  qrPeriodSeconds: QrPeriod; orderWindowMinutes: number; kioskTheme: KioskTheme;
+  printerKind: 'network' | 'windows'; printerName: string | null; printerMode: 'raster' | 'text'; printerWidth: 58 | 80;
 }
 interface Settings {
   theme: Theme; brand: BrandTokens; defaultLocale: Locale; enabledLocales: Locale[]; currency: string; locations: LocationRow[];
@@ -149,7 +153,7 @@ function Preview({ brand, theme, name }: { brand: BrandTokens; theme: Theme; nam
 
 interface DeviceRow { id: string; locationId: string; kind: 'kitchen' | 'board' | 'kiosk'; name: string; pairedAt: string | null; lastSeenAt: string | null; revokedAt: string | null }
 
-export function Locations() {
+export function Locations({ ctx }: { ctx: BusinessCtx }) {
   const { t } = useI18n();
   const { data, reload } = useLoad<Settings>('/api/admin/settings');
   const { data: devices, reload: reloadDevices } = useLoad<DeviceRow[]>('/api/admin/devices');
@@ -195,16 +199,45 @@ export function Locations() {
                 <Toggle checked={l.ticketQr} onChange={(v) => patch(l.id, { ticketQr: v })} label={t('loc.ticketQr')} />
               </div>
               <div className="form-grid">
-                <Field label={t('loc.printer')}><Input defaultValue={l.printerHost ?? ''} placeholder="192.168.1.50"
-                  onBlur={(e) => patch(l.id, { printerHost: e.target.value.trim() || null })} /></Field>
-                <div className="two-col">
-                  <Field label={t('loc.printerPort')}><Input type="number" defaultValue={l.printerPort} onBlur={(e) => patch(l.id, { printerPort: Number(e.target.value) })} /></Field>
-                  <Field label={t('loc.codepage')}><Input type="number" defaultValue={l.printerCodepage} onBlur={(e) => patch(l.id, { printerCodepage: Number(e.target.value) })} /></Field>
-                </div>
+                {l.printerKind === 'windows'
+                  ? <p><span className="field-label">{t('loc.printer')}</span><br />{l.printerName}</p>
+                  : <Field label={t('loc.printer')}><Input defaultValue={l.printerHost ?? ''} placeholder="10.0.0.50"
+                    onBlur={(e) => patch(l.id, { printerHost: e.target.value.trim() || null })} /></Field>}
+                {ctx.localMode && <p className="muted small">{t('loc.printerInHelper')} <Link to="/admin/helper">{t('nav.helper')}</Link></p>}
+                <div className="field"><span className="field-label">{t('loc.paper')}</span>
+                  <Segmented value={String(l.printerWidth)} onChange={(v) => patch(l.id, { printerWidth: Number(v) })} options={[{ value: '80', label: '80 mm' }, { value: '58', label: '58 mm' }]} /></div>
+                <div className="field"><span className="field-label">{t('loc.printerMode')}</span>
+                  <Segmented value={l.printerMode} onChange={(v) => patch(l.id, { printerMode: v })}
+                    options={[{ value: 'raster', label: t('loc.printerMode.raster') }, { value: 'text', label: t('loc.printerMode.text') }]} /></div>
+                {l.printerMode === 'text' && (
+                  <div className="two-col">
+                    <Field label={t('loc.printerPort')}><Input type="number" defaultValue={l.printerPort} onBlur={(e) => patch(l.id, { printerPort: Number(e.target.value) })} /></Field>
+                    <Field label={t('loc.codepage')}><Input type="number" defaultValue={l.printerCodepage} onBlur={(e) => patch(l.id, { printerCodepage: Number(e.target.value) })} /></Field>
+                  </div>
+                )}
                 <Field label={t('loc.prep')}><Input type="number" min={1} max={180} defaultValue={l.prepMinutesEstimate}
                   onBlur={(e) => patch(l.id, { prepMinutesEstimate: Number(e.target.value) })} /></Field>
               </div>
             </div>
+            {l.qrEnabled && (
+              <div className="two-col">
+                <div className="field"><span className="field-label">{t('loc.qrPeriod')}</span>
+                  <Segmented value={String(l.qrPeriodSeconds)} onChange={(v) => patch(l.id, { qrPeriodSeconds: Number(v) })}
+                    options={QR_PERIODS.map((n) => ({ value: String(n), label: n < 60 ? t('loc.sec', { n }) : t('loc.min', { n: n / 60 }) }))} />
+                  <span className="field-hint">{t('loc.qrPeriodHint')}</span></div>
+                <Field label={t('loc.window')} hint={t('loc.windowHint')}>
+                  <Input type="number" min={ORDER_WINDOW.minMinutes} max={ORDER_WINDOW.maxMinutes} defaultValue={l.orderWindowMinutes} onBlur={(e) => {
+                    const n = Math.min(ORDER_WINDOW.maxMinutes, Math.max(ORDER_WINDOW.minMinutes, Math.round(Number(e.target.value)) || ORDER_WINDOW.defaultMinutes));
+                    e.target.value = String(n);
+                    void patch(l.id, { orderWindowMinutes: n });
+                  }} /></Field>
+              </div>
+            )}
+            {l.kioskEnabled && (
+              <div className="field"><span className="field-label">{t('loc.kioskTheme')}</span>
+                <Segmented value={l.kioskTheme} onChange={(v) => patch(l.id, { kioskTheme: v })}
+                  options={KIOSK_THEMES.map((k) => ({ value: k, label: t(`loc.kioskTheme.${k}`) }))} /></div>
+            )}
             <h3>📺 {t('device.kind.board')}</h3>
             <div className="two-col">
               <Field label={t('loc.boardMinutes')}><Input type="number" min={1} max={BOARD_LIMITS.readyMinutesMax} defaultValue={l.boardReadyMinutes}

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { broadcastOf, hostsAround, parseArp } from '../src/local/lan';
 import { identityFrom, newIdentityKey, verifyProof } from '../src/local/identity';
@@ -89,7 +89,8 @@ class Server_ {
     this.port ||= await freePort();
     this.proc = spawn(process.execPath, [this.bundle], { ...AS, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env,
       HOME: this.dir, QR_DATA_DIR: this.dir, QR_PG_BIN: PG, QR_PORT: String(this.port), QR_VERSION: version, QR_STOP_ON_STDIN: '1',
-      QR_MIGRATIONS_DIR: join(here, '../../db/migrations'), WEB_DIST: join(here, 'test/fixtures/web'), QR_LOG_CONSOLE: '1' } });
+      // Както го пуска инсталаторът: знае само папката на програмата.
+      QR_APP_DIR: dirname(this.bundle), QR_LOG_CONSOLE: '1' } });
     this.proc.stdout!.on('data', (d) => { this.log += d; }); this.proc.stderr!.on('data', (d) => { this.log += d; });
     await until('сървърът да тръгне', async () => {
       if (this.proc.exitCode !== null) throw new Error(this.log);
@@ -113,6 +114,8 @@ describe.skipIf(!PG)('местен сървър без Docker', () => {
       plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /pglite$/ }, (a) => a.path.startsWith('@') ? { path: 'x', namespace: 's' } : undefined);
         b.onLoad({ filter: /.*/, namespace: 's' }, () => ({ contents: 'export const PGlite = null, types = {};' })); } }],
       banner: { js: "import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);" } });
+    cpSync(join(here, '../../db/migrations'), join(tmp, 'migrations'), { recursive: true });
+    cpSync(join(here, 'test/fixtures/web'), join(tmp, 'web'), { recursive: true });
     const dir = mkdtempSync(join(tmpdir(), 'qr-data-'));
     if (ROOT) { const { chownSync, chmodSync } = await import('node:fs'); chownSync(dir, AS.uid!, AS.gid!); chmodSync(tmp, 0o755); }
     srv = new Server_(dir, bundle);
@@ -232,11 +235,15 @@ describe.skipIf(!PG)('местен сървър без Docker', () => {
     expect((await tab.get('/api/device/ping')).json.kind).toBe('board');
     expect(readdirSync(join(srv.dir, 'backups')).some((n) => n.includes('_before-restore'))).toBe(true);
 
-    // Нова версия: преди миграциите се прави архив.
+    // Нова версия: преди миграциите се прави архив, а екраните на таблетите се презареждат.
+    const { rev } = (await tab.get('/api/device/me')).json;
+    expect((await tab.get('/api/device/ping')).json.rev).toBe(rev);
     await srv.stop();
     await srv.start('1.1.0');
     expect(readdirSync(join(srv.dir, 'backups')).some((n) => n.includes('_before-update'))).toBe(true);
-    expect((await tab.get('/api/device/ping')).json).toMatchObject({ kind: 'board', build: '1.1.0' });
+    const after = (await tab.get('/api/device/ping')).json;
+    expect(after.kind).toBe('board');
+    expect(after.rev).not.toBe(rev);
   }, 240_000);
 
   it('преместване на нов компютър с архив', async () => {

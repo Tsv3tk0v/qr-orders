@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DEFAULT_BRAND, DEVICE_KINDS, KITCHEN_ACTIONS, LOCALES, type DeviceKind, type KitchenAction, type Locale } from '@qr/shared';
 import { withScope } from '../../db/pool';
@@ -76,9 +77,23 @@ export async function deviceRoutes(app: FastifyInstance) {
     return r.device;
   });
 
+  /** Всичко, което екранът трябва да знае: обект и марка. `rev` се сменя при промяна в админ панела. */
+  const screen = async (req: FastifyRequest) => {
+    const location = await withScope(db, { businessId: bid(req) }, async (tx) => (await tx.query(
+      `SELECT l.id, l.slug, l.name, l.qr_enabled AS "qrEnabled", l.kiosk_enabled AS "kioskEnabled",
+         CASE l.printer_kind WHEN 'windows' THEN l.printer_name ELSE l.printer_host END IS NOT NULL AS "hasPrinter",
+         l.kiosk_theme AS "kioskTheme", l.qr_period_seconds AS "qrPeriodSeconds"
+       FROM locations l WHERE l.id = $1`, [req.device!.locationId])).rows[0]);
+    const b = tenant(req).business;
+    const business = { name: b.name, theme: b.theme, defaultLocale: b.defaultLocale, enabledLocales: b.enabledLocales,
+      brand: { ...DEFAULT_BRAND, ...b.brand } };
+    const rev = createHash('sha256').update(JSON.stringify([BUILD, location, business])).digest('hex').slice(0, 16);
+    return { location, business, rev };
+  };
+
   /**
    * Таблетът се обажда на 30 с: така „Помощник“ знае, че е жив, а таблетът — че сървърът работи,
-   * дали има нова версия и дали принтерът има проблем.
+   * дали има нова версия или настройка и дали принтерът има проблем.
    */
   app.get('/ping', { preHandler: requireDevice() }, async (req) => {
     const version = /QROrders\/([0-9A-Za-z.]{1,20})/.exec(req.headers['user-agent'] ?? '')?.[1];
@@ -87,21 +102,10 @@ export async function deviceRoutes(app: FastifyInstance) {
         tx.query('UPDATE devices SET app_version = $2 WHERE id = $1', [req.device!.id, version]));
     }
     const p = localMode ? app.printing.state.get(req.device!.locationId) : undefined;
-    return { build: BUILD, kind: req.device!.kind, printerError: p && !p.ok ? p.error : null };
+    return { rev: (await screen(req)).rev, kind: req.device!.kind, printerError: p && !p.ok ? p.error : null };
   });
 
-  /** Всичко, което екранът трябва да знае: вид, обект, марка. */
-  app.get('/me', { preHandler: requireDevice() }, (req) => withScope(db, { businessId: bid(req) }, async (tx) => {
-    const l = (await tx.query(
-      `SELECT l.id, l.slug, l.name, l.qr_enabled AS "qrEnabled", l.kiosk_enabled AS "kioskEnabled",
-         l.printer_host AS "printerHost", l.printer_port AS "printerPort", l.ticket_qr AS "ticketQr",
-         l.kiosk_theme AS "kioskTheme", l.qr_period_seconds AS "qrPeriodSeconds"
-       FROM locations l WHERE l.id = $1`, [req.device!.locationId])).rows[0];
-    const b = tenant(req).business;
-    return { device: req.device, build: BUILD, localMode: Boolean(localMode), location: l,
-      business: { name: b.name, theme: b.theme, defaultLocale: b.defaultLocale, enabledLocales: b.enabledLocales,
-        brand: { ...DEFAULT_BRAND, ...b.brand } } };
-  }));
+  app.get('/me', { preHandler: requireDevice() }, async (req) => ({ device: req.device, localMode: Boolean(localMode), ...await screen(req) }));
 
   app.get('/stream', { preHandler: requireDevice() }, async (req, reply) => {
     const d = req.device!;

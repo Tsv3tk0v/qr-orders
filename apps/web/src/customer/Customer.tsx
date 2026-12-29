@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import type { I18nText, Locale } from '@qr/shared';
 import { api } from '../lib/api';
 import { useCart, type Cart } from '../lib/cart';
+import { useItemOptions } from '../lib/options';
 import { useLoad, useNow, useStream } from '../lib/hooks';
 import { useI18n } from '../lib/i18n';
 import { logoFor } from '../lib/theme';
@@ -57,23 +58,50 @@ function QrEntry() {
   return <div className="cust-center">{error ? <ErrorBox error={error} /> : <p>{t('common.loading')}</p>}</div>;
 }
 
-interface SessionInfo { active: boolean; expiresAt?: string; order?: { publicCode: string; status: string } | null }
+interface SessionInfo { active: boolean; canOrder?: boolean; orderUntil?: string; now?: string; order?: { publicCode: string; status: string } | null }
+
+/** Колко остава от времето за поръчване. Брои по часовника на сървъра: телефоните често са с минути напред. */
+function useOrderWindow() {
+  const { data: session, reload } = useLoad<SessionInfo & { at: number }>('/api/session');
+  const now = useNow(1000);
+  const until = useMemo(() => (session?.canOrder && session.orderUntil && session.now
+    ? Date.now() + (new Date(session.orderUntil).getTime() - new Date(session.now).getTime()) : null), [session]);
+  const left = until === null ? 0 : Math.max(0, until - now.getTime());
+  return { session, reload, left, canOrder: until !== null && left > 0,
+    /** Сканирал е, но не е изпратил навреме (реш. 26). */
+    expired: Boolean(session?.active) && !session?.order && left <= 0,
+    mmss: `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}` };
+}
+
+function TimeUp({ children }: { children?: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <div className="cust-expired">
+      <span className="cust-expired-ico" aria-hidden><svg viewBox="0 0 24 24" width="68" height="68" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
+      <h1>{t('cust.expiredTitle')}</h1>
+      <p className="muted">{t('cust.expiredText')}</p>
+      <div className="alert alert-info">{t('cust.expiredHint')}</div>
+      {children}
+    </div>
+  );
+}
 
 function MenuScreen({ ctx, cart }: { ctx: BusinessCtx; cart: Cart }) {
   const { t, text, price } = useI18n();
   const { data: menu, error } = useLoad<PublicMenu>('/api/menu');
-  const { data: session } = useLoad<SessionInfo>('/api/session');
+  const { session, left, canOrder, expired, mmss } = useOrderWindow();
+  const [browse, setBrowse] = useState(false);
   const [filter, setFilter] = useState<string>('all');
   const [open, setOpen] = useState<MenuItem | null>(null);
-  const now = useNow(1000);
   const byId = useMemo(() => new Map(menu?.items.map((i) => [i.id, i]) ?? []), [menu]);
 
   if (error) return <div className="cust-center"><ErrorBox error={error} /></div>;
   if (!menu) return <div className="cust-center">{t('common.loading')}</div>;
 
-  const left = session?.expiresAt ? Math.max(0, new Date(session.expiresAt).getTime() - now.getTime()) : 0;
-  const canOrder = Boolean(session?.active && left > 0);
-  const mmss = `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`;
+  if (expired && !browse) {
+    return <TimeUp><button className="link-btn" onClick={() => { cart.clear(); setBrowse(true); }}>{t('cust.menu')} ›</button></TimeUp>;
+  }
+  const windowMs = (ctx.location?.orderWindowMinutes ?? 2) * 60_000;
   const hit = menu.items.find((i) => i.badgeHit);
   const sections = filter === 'all' ? menu.categories : menu.categories.filter((c) => c.id === filter);
   const inCategory = new Set(menu.categories.flatMap((c) => c.itemIds));
@@ -96,9 +124,12 @@ function MenuScreen({ ctx, cart }: { ctx: BusinessCtx; cart: Cart }) {
           </Link>
         )}
         {canOrder
-          ? <div className="pill-banner"><i className="dot-green" />{t('cust.scanned')}<span className="muted">{t('cust.left', { time: mmss })}</span></div>
-          : <div className="pill-banner is-muted">{session?.active === false && session.expiresAt === undefined
-            ? t('cust.scanToOrder') : t('cust.sessionExpired')}</div>}
+          ? (
+            <div className={`pill-banner is-timer${left < 30_000 ? ' is-soon' : ''}`} role="timer">
+              <i className="dot-green" />{t('cust.timeLeft')}<span className="muted">{t('cust.left', { time: mmss })}</span>
+              <u style={{ width: `${Math.min(100, (left / windowMs) * 100)}%` }} />
+            </div>
+          ) : session && !session.order && <div className="pill-banner is-muted">{t(expired ? 'cust.sessionExpired' : 'cust.scanToOrder')}</div>}
       </header>
 
       <nav className="chips" aria-label={t('cust.menu')}>
@@ -166,15 +197,8 @@ export function ItemSheet({ item, onClose, onAdd, allowNote = true }: {
   onAdd: (l: { itemId: string; qty: number; removed: string[]; addons: { componentId: string; qty: number }[]; note?: string }) => void;
 }) {
   const { t, text, price } = useI18n();
-  const [qty, setQty] = useState(1);
-  const [addons, setAddons] = useState<Record<string, number>>({});
-  const [removed, setRemoved] = useState<string[]>([]);
-  const [note, setNote] = useState('');
+  const o = useItemOptions(item);
   const [showNote, setShowNote] = useState(false);
-  const chosen = Object.entries(addons).filter(([, q]) => q > 0).map(([componentId, q]) => ({ componentId, qty: q }));
-  const used = chosen.reduce((s, a) => s + a.qty, 0);
-  const limit = item.maxAddons ?? Infinity;
-  const removable = item.base.filter((b) => b.removable);
 
   return (
     <Sheet onClose={onClose}>
@@ -191,15 +215,15 @@ export function ItemSheet({ item, onClose, onAdd, allowNote = true }: {
             <div className="opt-head"><span>{t('cust.addons')}</span>
               <span className="muted">{item.maxAddons ? t('cust.upTo', { n: item.maxAddons }) : t('common.optional')}</span></div>
             {item.addons.map((a) => {
-              const q = addons[a.id] ?? 0;
-              const full = used >= limit && q === 0;
+              const q = o.addons[a.id] ?? 0;
+              const full = o.isFull(a.id);
               return (
                 <div key={a.id} className={`opt-row${full ? ' is-disabled' : ''}`}>
                   {a.maxQty > 1 ? (
-                    <Stepper value={q} max={Math.min(a.maxQty, q + (limit - used))} onChange={(v) => setAddons({ ...addons, [a.id]: v })} />
+                    <Stepper value={q} max={o.maxOf(a)} onChange={(v) => o.setAddon(a.id, v)} />
                   ) : (
                     <input type="checkbox" className="check" checked={q > 0} disabled={full}
-                      onChange={(e) => setAddons({ ...addons, [a.id]: e.target.checked ? 1 : 0 })} />
+                      onChange={(e) => o.setAddon(a.id, e.target.checked ? 1 : 0)} />
                   )}
                   <span className="grow">{text(a.name)}</span>
                   <span className="muted">+{price(a.priceCents)}</span>
@@ -208,15 +232,15 @@ export function ItemSheet({ item, onClose, onAdd, allowNote = true }: {
             })}
           </div>
         )}
-        {removable.length > 0 && (
+        {o.removable.length > 0 && (
           <div className="opt-group">
             <div className="opt-head"><span>{t('cust.without')}</span><span className="muted">{t('cust.removeFrom')}</span></div>
             <div className="chips chips-wrap">
-              {removable.map((b) => {
-                const on = removed.includes(b.id);
+              {o.removable.map((b) => {
+                const on = o.removed.includes(b.id);
                 return (
                   <button key={b.id} className={on ? 'is-on' : ''}
-                    onClick={() => setRemoved(on ? removed.filter((x) => x !== b.id) : [...removed, b.id])}>
+                    onClick={() => o.toggleRemoved(b.id)}>
                     {on ? '✓ ' : ''}{t('cust.noWord')} {text(b.name).toLowerCase()}
                   </button>
                 );
@@ -225,13 +249,13 @@ export function ItemSheet({ item, onClose, onAdd, allowNote = true }: {
           </div>
         )}
         {allowNote && (showNote
-          ? <textarea className="input" maxLength={120} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('cust.noteKitchen')} />
+          ? <textarea className="input" maxLength={120} value={o.note} onChange={(e) => o.setNote(e.target.value)} placeholder={t('cust.noteKitchen')} />
           : <button className="link-btn" onClick={() => setShowNote(true)}>+ {t('cust.noteKitchen')}</button>)}
       </div>
       <div className="sheet-foot">
-        <Stepper value={qty} min={1} onChange={setQty} />
-        <Button big className="grow" onClick={() => onAdd({ itemId: item.id, qty, removed, addons: chosen, note: note.trim() || undefined })}>
-          <span>{t('cust.add')}</span><span>{price(lineTotal(item, qty, chosen))}</span>
+        <Stepper value={o.qty} min={1} onChange={o.setQty} />
+        <Button big className="grow" onClick={() => onAdd(o.line())}>
+          <span>{t('cust.add')}</span><span>{price(lineTotal(item, o.qty, o.chosen))}</span>
         </Button>
       </div>
     </Sheet>
@@ -242,6 +266,7 @@ function CartScreen({ ctx, cart }: { ctx: BusinessCtx; cart: Cart }) {
   const { t, text, price, locale } = useI18n();
   const nav = useNavigate();
   const { data: menu } = useLoad<PublicMenu>('/api/menu');
+  const { session, left, canOrder, expired, mmss } = useOrderWindow();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const byId = useMemo(() => new Map(menu?.items.map((i) => [i.id, i]) ?? []), [menu]);
@@ -254,9 +279,13 @@ function CartScreen({ ctx, cart }: { ctx: BusinessCtx; cart: Cart }) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
   void ctx;
+  if (expired && !busy) return <TimeUp />;
   return (
     <div className="cust-page">
-      <Link to="/" className="back-link">‹ {t('cust.menu')}</Link>
+      <div className="row-between">
+        <Link to="/" className="back-link">‹ {t('cust.menu')}</Link>
+        {canOrder && <span className={`cust-clock${left < 30_000 ? ' is-soon' : ''}`} role="timer">{mmss}</span>}
+      </div>
       <h1>{t('cust.cart')}</h1>
       {cart.lines.length === 0 && <p className="muted">{t('cust.emptyCart')}</p>}
       {cart.lines.map((l) => {
@@ -281,9 +310,10 @@ function CartScreen({ ctx, cart }: { ctx: BusinessCtx; cart: Cart }) {
         <>
           <div className="cart-total"><span>{t('common.total')}</span><strong>{price(cartTotal(cart, byId))}</strong></div>
           <Notice>🔔 {t('cust.followHint')}</Notice>
+          {session && !canOrder && <Notice kind="warn">{t('cust.scanToOrder')}</Notice>}
           <ErrorBox error={error} />
           <div className="sticky-foot">
-            <Button big className="grow" disabled={busy} onClick={send}>
+            <Button big className="grow" disabled={busy || !canOrder} onClick={send}>
               <span>{t('cust.send')}</span><span>{price(cartTotal(cart, byId))}</span>
             </Button>
           </div>

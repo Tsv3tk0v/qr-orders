@@ -71,6 +71,17 @@ export class PrintService {
     return { ok: false, error, at: Date.now() };
   }
 
+  private checked: { key: string; at: number; status: Promise<PaperStatus> } | null = null;
+  /** Състояние на мрежов принтер. Минава през опашката: евтините принтери приемат само една връзка. */
+  check(host: string, port: number): Promise<PaperStatus> {
+    const key = `${host}:${port}`;
+    if (this.checked?.key === key && Date.now() - this.checked.at < 8000) return this.checked.status;
+    const status = this.queue.then(() => queryPrinter(host, port));
+    this.queue = status.catch(() => undefined);
+    this.checked = { key, at: Date.now(), status };
+    return status;
+  }
+
   private async send(t: PrinterTarget, data: Buffer) {
     if (t.kind === 'network') return sendToPrinter(t.host!, t.port, data, this.timeoutMs);
     if (!this.windows) throw new PrinterError('printer_not_supported');

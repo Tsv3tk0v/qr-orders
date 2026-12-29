@@ -1,19 +1,24 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import type { BrandTokens, Locale, Theme } from '@qr/shared';
 import { useLoad } from './lib/hooks';
 import { I18nProvider, useI18n } from './lib/i18n';
 import { applyBrand } from './lib/theme';
 import { ErrorBox } from './components/ui';
 import { Customer } from './customer/Customer';
-import { DeviceScreen, Pair } from './device/Device';
+import { DeviceScreen } from './device/Device';
+import { Pair } from './device/Pair';
+import { ConnectApp } from './device/ConnectApp';
 import { Admin } from './admin/Admin';
 import { Platform } from './platform/Platform';
 
 export interface BusinessCtx {
   kind: 'business';
+  /** Местен вариант: сървър в обекта, роля с ПИН, печат от сървъра (реш. 24–25). */
+  localMode: boolean; native: boolean;
   business: { slug: string; name: string; theme: Theme; defaultLocale: Locale; enabledLocales: Locale[]; currency: string; brand: BrandTokens };
-  location: { slug: string; name: string; qrEnabled: boolean; kioskEnabled: boolean; prepMinutes: number } | null;
+  location: { slug: string; name: string; qrEnabled: boolean; kioskEnabled: boolean; prepMinutes: number;
+    orderWindowMinutes: number; roleSelect: boolean } | null;
 }
 type Ctx = BusinessCtx | { kind: 'platform' };
 
@@ -33,7 +38,9 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/admin/*" element={<I18nProvider storageKey="locale:admin"><Admin ctx={ctx} /></I18nProvider>} />
-        <Route path="/device" element={<I18nProvider initial={ctx.business.defaultLocale}><Pair /></I18nProvider>} />
+        <Route path="/helper" element={<Navigate to="/admin/helper" replace />} />
+        <Route path="/app" element={<I18nProvider initial={ctx.business.defaultLocale}><ConnectApp ctx={ctx} /></I18nProvider>} />
+        <Route path="/device" element={<I18nProvider initial={ctx.business.defaultLocale}><Pair ctx={ctx} /></I18nProvider>} />
         <Route path="/kitchen" element={<DeviceScreen kind="kitchen" />} />
         <Route path="/board" element={<DeviceScreen kind="board" />} />
         <Route path="/kiosk" element={<DeviceScreen kind="kiosk" />} />

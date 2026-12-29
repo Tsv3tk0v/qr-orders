@@ -1,4 +1,4 @@
-import { DEFAULT_BRAND, type BrandTokens, type Theme } from '@qr/shared';
+import { contrastRatio, DEFAULT_BRAND, type BrandTokens, type Theme } from '@qr/shared';
 
 /** Токените на марката → CSS променливи. Компонентите ползват само променливите. */
 export function applyBrand(brand: Partial<BrandTokens> | undefined, theme: Theme = 'light') {
@@ -8,6 +8,8 @@ export function applyBrand(brand: Partial<BrandTokens> | undefined, theme: Theme
   set('--primary', b.primary);
   set('--accent', b.accent);
   set('--on-accent', b.onAccent);
+  // Бутон с цвета на текста върху акцентната лента („Плочки“): надписът му е бял или тъмен според него.
+  set('--on-on-accent', contrastRatio(b.onAccent, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#12161C');
   set('--menu-bg', theme === 'light' ? '#FFFFFF' : b.menuBackground);
   set('--board-bg', b.boardBackground);
   set('--text', b.text);

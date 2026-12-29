@@ -10,7 +10,6 @@ import { ipOf, isOnline } from '../../devices/online';
 import { lanAddresses } from '../../local/lan';
 import { locationChannel, publish } from '../../orders/events';
 import * as orders from '../../orders/repo';
-import { queryPrinter } from '../../print/service';
 import { buildLocationTicket } from '../../print/ticket';
 import { VERSION } from '../../version';
 import { requireAuth } from '../app';
@@ -99,7 +98,7 @@ export async function helperRoutes(app: FastifyInstance) {
     const set = l.kind === 'network' ? Boolean(l.host) : Boolean(l.name);
     if (!set) add('printer', 'warn', 'none');
     else if (l.kind === 'network') {
-      const q = await queryPrinter(l.host!, l.port);
+      const q = await app.printing.check(l.host!, l.port);
       const code = !q.reachable ? 'unreachable' : q.paper === 'out' ? 'paper_out' : q.cover === 'open' ? 'cover_open' : q.paper === 'low' ? 'paper_low' : 'ok';
       add('printer', code === 'ok' ? 'ok' : code === 'paper_low' ? 'warn' : 'error', code, { target: l.host });
     } else {
@@ -110,7 +109,7 @@ export async function helperRoutes(app: FastifyInstance) {
     }
     add('menu', items ? 'ok' : 'warn', items ? 'ok' : 'empty', { items });
 
-    return { version: VERSION, native: Boolean(native), startedAt: native?.startedAt ?? null, importDir: native?.importDir ?? null,
+    return { version: VERSION, locationId: loc.id, native: Boolean(native), startedAt: native?.startedAt ?? null, importDir: native?.importDir ?? null,
       checks, tablets, urls, pin: l.pin,
       printer: { kind: l.kind, host: l.host, port: l.port, name: l.name, width: l.width },
       backups: native ? (await native.backups.list()).slice(0, 30) : [], backupCopyDir: native?.backupCopyDir() ?? null, test };
