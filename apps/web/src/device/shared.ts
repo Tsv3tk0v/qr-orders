@@ -8,7 +8,7 @@ export interface DeviceMe {
   /** Сменя се при нова версия или настройка: тогава екранът се презарежда. */
   rev: string; localMode: boolean;
   location: { id: string; name: string; qrEnabled: boolean; kioskEnabled: boolean; hasPrinter: boolean;
-    kioskTheme: KioskTheme; qrPeriodSeconds: number };
+    exitPin: string | null; kioskTheme: KioskTheme; qrPeriodSeconds: number };
   business: { name: string; theme: 'light' | 'classic'; defaultLocale: Locale; enabledLocales: Locale[]; brand: BrandTokens };
 }
 

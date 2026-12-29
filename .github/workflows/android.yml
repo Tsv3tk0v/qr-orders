@@ -64,3 +64,37 @@ jobs:
       - if: env.KEY == 'permanent' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with: { files: qr-orders-device.apk }
+
+  # Истински Android с истински сървър: приложението само намира сървъра, става киоск с ПИН, тръгва след
+  # рестарт на таблета и намира сървъра и след смяна на адреса му.
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @qr/web build
+      - run: node apps/api/scripts/build-local.mjs 1.0.0 "$RUNNER_TEMP/server"
+      - uses: actions/download-artifact@v4
+        with: { name: qr-orders-device }
+      - name: Ускорение на емулатора
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_c
+          disable-animations: true
+          script: node android/test/e2e.mjs qr-orders-device.apk "$RUNNER_TEMP/server" > android-e2e.log 2>&1
+      - if: failure()
+        run: node packaging/windows/test/annotate.mjs android-e2e.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-shots, path: 'android-shots/*.png', if-no-files-found: ignore }

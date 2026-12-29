@@ -82,8 +82,10 @@ export async function deviceRoutes(app: FastifyInstance) {
     const location = await withScope(db, { businessId: bid(req) }, async (tx) => (await tx.query(
       `SELECT l.id, l.slug, l.name, l.qr_enabled AS "qrEnabled", l.kiosk_enabled AS "kioskEnabled",
          CASE l.printer_kind WHEN 'windows' THEN l.printer_name ELSE l.printer_host END IS NOT NULL AS "hasPrinter",
-         l.kiosk_theme AS "kioskTheme", l.qr_period_seconds AS "qrPeriodSeconds"
-       FROM locations l WHERE l.id = $1`, [req.device!.locationId])).rows[0]);
+         l.kiosk_theme AS "kioskTheme", l.qr_period_seconds AS "qrPeriodSeconds",
+         -- ПИН-ът на обекта отваря и служебното меню на приложението: след смяна таблетите го научават сами.
+         CASE WHEN $2 THEN l.tablet_pin END AS "exitPin"
+       FROM locations l WHERE l.id = $1`, [req.device!.locationId, Boolean(localMode)])).rows[0]);
     const b = tenant(req).business;
     const business = { name: b.name, theme: b.theme, defaultLocale: b.defaultLocale, enabledLocales: b.enabledLocales,
       brand: { ...DEFAULT_BRAND, ...b.brand } };

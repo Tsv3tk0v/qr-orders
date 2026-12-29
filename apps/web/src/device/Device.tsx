@@ -21,7 +21,11 @@ export function DeviceScreen({ kind }: { kind: DeviceMe['device']['kind'] }) {
     const iv = setInterval(reload, 5000);
     return () => clearInterval(iv);
   }, [waiting, reload]);
-  useEffect(() => { if (data) applyBrand(data.business.brand, data.business.theme); }, [data]);
+  useEffect(() => {
+    if (!data) return;
+    applyBrand(data.business.brand, data.business.theme);
+    if (data.location.exitPin) window.QRBridge?.setExitPin?.(data.location.exitPin);
+  }, [data]);
   if (error instanceof ApiError && error.status === 401) return <Navigate to="/device" replace />;
   if (error && !data) return <div className="cust-center"><ErrorBox error={error} /></div>;
   if (!data) return null;

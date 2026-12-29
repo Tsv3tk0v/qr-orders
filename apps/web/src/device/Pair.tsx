@@ -64,7 +64,6 @@ function PinPad({ kind, onBack }: { kind: DeviceKind; onBack: () => void }) {
     setBusy(true); setError(null);
     try {
       await api.post('/api/device/claim', { kind, pin: value, label: t(`role.${kind}`) });
-      window.QRBridge?.setExitPin?.(value);
       nav(`/${kind}`, { replace: true });
     } catch (e) { setError(e); setPin(''); } finally { setBusy(false); }
   };

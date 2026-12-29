@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- http е нужен за офлайн режима: сървърът е компютър в WiFi мрежата на обекта (адрес по IP).
-     Приложението самo проверява, че http адресът е в локалната мрежа (виж MainActivity.isAllowedUrl). -->
+<!-- http е нужен за местния вариант: сървърът е компютър в мрежата на обекта. Приложението приема http само от
+     сървър, доказал се с ключа си (Discovery), или от адрес във вътрешна мрежа (MainActivity.isInternal). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>
