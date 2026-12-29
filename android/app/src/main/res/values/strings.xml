@@ -21,6 +21,7 @@
     <string name="menu_about">Версия %1$s, сървър %2$s</string>
     <string name="menu_back">Обратно към екрана</string>
     <string name="menu_role">Смени ролята: киоск, кухня, табло</string>
+    <string name="menu_pin">Заключи екрана до рестарт</string>
     <string name="menu_server">Друг сървър</string>
     <string name="menu_autostart">Да тръгва сам след рестарт</string>
     <string name="menu_update">Обнови приложението</string>

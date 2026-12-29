@@ -21,6 +21,7 @@
     <string name="menu_about">Version %1$s, server %2$s</string>
     <string name="menu_back">Back to the screen</string>
     <string name="menu_role">Change role: kiosk, kitchen, board</string>
+    <string name="menu_pin">Lock the screen until restart</string>
     <string name="menu_server">Another server</string>
     <string name="menu_autostart">Start by itself after a restart</string>
     <string name="menu_update">Update the app</string>

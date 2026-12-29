@@ -93,17 +93,16 @@ try {
   await until('екранът на киоска', () => tablet('kiosk'), 60_000);
   await sleep(1500); shot('sled-pin');
 
-  step('системните въпроси: начален екран (автостарт) и закачане');
-  for (let i = 0, calm = 0; i < 14 && calm < 3; i++) {
+  step('системният въпрос: начален екран (автостарт)');
+  for (let i = 0, calm = 0; i < 10 && calm < 2; i++) {
     const seen = texts().join(' | ');
     console.log(seen.slice(0, 200));
     const set = nodes.find((n) => /^Set as default$/i.test(n.text));
-    const ok = /App is pinned/.test(seen) && nodes.find((n) => /^Got it$/i.test(n.text));
     if (set) {
       calm = 0;
       const mine = nodes.find((n) => /^QR (Orders|поръчки)$/.test(n.text)); if (mine) { tap(mine); await sleep(800); }
       shot('nachalen-ekran'); tap(set);
-    } else if (ok) { calm = 0; shot('zakachane'); tap(ok); } else calm++;
+    } else calm++;
     await sleep(2500);
   }
   const holder = sh('cmd role get-role-holders android.app.role.HOME').trim();
@@ -146,13 +145,27 @@ try {
   if (!inFront()) throw new Error('приложението падна заедно с уеб двигателя');
   await onlineSince('kiosk', Date.now()); shot('sled-srivove');
 
+  step('клиент отваря настройките на таблета: киоскът се връща отпред');
+  sh('am start -a android.settings.SETTINGS'); await sleep(1000);
+  await until('киоскът отпред', inFront, 20_000);
+
+  step('служебно меню с ПИН-а');
+  for (let i = 0; i < 5; i++) sh('input tap 40 40');
+  await until('ПИН', () => find(/^(Store PIN|ПИН на обекта)$/)); sh(`input text ${pin}`); tap(find(/^OK$/));
+  await until('менюто', () => find(/^(Service menu|Служебно меню)$/)); shot('sluzhebno-menyu');
+  tap(find(/^(Change role|Смени ролята)/)); await until('ролите', () => find(/^Кухня/)); tap(find(/^Кухня/));
+  await until('ПИН', () => find(/ПИН на обекта/));
+  for (const d of pin) { tap(nodes.find((x) => x.text === d) ?? find(new RegExp(`^${d}$`))); await sleep(250); }
+  await onlineSince('kitchen', Date.now()); await sleep(2000); shot('kuhnya');
+  if (await tablet('kiosk')) throw new Error('старата роля още е в списъка');
+
   step('сървърът е с нов адрес: таблетът го намира сам и остава свързан');
   await stop(); await sleep(3000); await start(8880);
-  await onlineSince('kiosk', Date.now()); await sleep(2000); shot('nov-adres');
+  await onlineSince('kitchen', Date.now()); await sleep(2000); shot('nov-adres');
 
   step('сървърът спира и се връща');
   await stop(); await sleep(25_000); shot('bez-vrazka');
-  await start(8880); await onlineSince('kiosk', Date.now()); shot('otnovo');
+  await start(8880); await onlineSince('kitchen', Date.now()); shot('otnovo');
 
   console.log('\nВсичко мина.');
 } catch (e) {

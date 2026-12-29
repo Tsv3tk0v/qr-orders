@@ -136,14 +136,11 @@ class MainActivity : Activity() {
         if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
         PackageManager.DONT_KILL_APP)
 
-    /** Ролята е избрана: таблетът вече е на място, затова едва сега иска автостарт и се заключва. */
+    /** Ролята е избрана: таблетът вече е на място, затова едва сега иска автостарт. */
     private fun settle() {
-        if (pin == null) return
-        if (!prefs.getBoolean("autostartAsked", false)) {
-            prefs.edit().putBoolean("autostartAsked", true).apply()
-            if (requestAutoStart()) return
-        }
-        startKiosk()
+        if (pin == null || prefs.getBoolean("autostartAsked", false)) return
+        prefs.edit().putBoolean("autostartAsked", true).apply()
+        requestAutoStart()
     }
 
     @Deprecated("Deprecated in Java")
@@ -152,7 +149,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_AUTOSTART) return
         // При смяна на началния екран системата пуска за миг стария отгоре, а и записва ролята със закъснение.
-        // Чакаме да се успокои, излизаме отпред и чак тогава закачаме екрана.
+        // Чакаме да се успокои и излизаме отпред.
         kiosk.postDelayed({
             if (resultCode != RESULT_OK && !autoStartGranted()) {
                 setHomeEnabled(false)
@@ -160,7 +157,6 @@ class MainActivity : Activity() {
             }
             if (webShown && !isFinishing) comeToFront()
         }, 2500)
-        kiosk.postDelayed({ if (webShown && !isFinishing) startKiosk() }, 4000)
     }
 
     /** Отделно от `handler`, който се чисти при липса на връзка. */
@@ -184,7 +180,11 @@ class MainActivity : Activity() {
 
     override fun onStart() { super.onStart(); visible = true }
 
-    /** Нещо е закрило екрана (не ние и не бутонът за изключване): таблетът на място сам се връща отпред. */
+    /**
+     * Нещо е закрило екрана (не ние и не бутонът за изключване): таблетът сам се връща отпред.
+     * Затова екранът не се „закача“ автоматично: Android пита при всяко закачане, т.е. след всеки рестарт
+     * пред клиента би стоял системен въпрос.
+     */
     override fun onStop() {
         super.onStop()
         visible = false
@@ -445,7 +445,7 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
     }
 
-    /** Закачане на екрана (screen pinning); при настроен „device owner“ — пълен киоск режим без въпрос. */
+    /** Пълно заключване до рестарта (screen pinning). Пуска се от служебното меню, защото Android иска потвърждение. */
     private fun startKiosk() {
         try {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -482,6 +482,7 @@ class MainActivity : Activity() {
         note(getString(R.string.menu_about, version(), savedUrl ?: "—"))
         button(getString(R.string.menu_back), main = true) { showWeb() }
         button(getString(R.string.menu_role)) { showWeb("/device?change=1") }
+        button(getString(R.string.menu_pin)) { showWeb(); kiosk.postDelayed(::startKiosk, 1000) }
         button(getString(R.string.menu_server)) { showConnect() }
         if (!autoStartGranted()) button(getString(R.string.menu_autostart)) { requestAutoStart() }
         button(getString(R.string.menu_update)) {
