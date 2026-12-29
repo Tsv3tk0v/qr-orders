@@ -148,7 +148,18 @@ class MainActivity : Activity() {
             setHomeEnabled(false)
             Toast.makeText(this, R.string.autostart_declined, Toast.LENGTH_LONG).show()
         }
-        if (webShown) startKiosk()
+        // При смяна на началния екран системата пуска за миг стария отгоре. Чакаме да се успокои,
+        // излизаме отпред и чак тогава закачаме екрана. Отделен Handler: другият се чисти при липса на връзка.
+        val later = Handler(Looper.getMainLooper())
+        later.postDelayed({ if (webShown && !isFinishing) comeToFront() }, 2500)
+        later.postDelayed({ if (webShown && !isFinishing) startKiosk() }, 4000)
+    }
+
+    private fun comeToFront() {
+        try {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        } catch (_: Exception) {}
     }
 
     // --- Прости екрани на самото приложение ---

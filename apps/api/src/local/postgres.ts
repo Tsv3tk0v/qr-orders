@@ -76,7 +76,15 @@ export class LocalPostgres {
     }
     // След срив на Windows старите процеси на базата държат паметта ѝ още няколко секунди.
     for (let left = 6; ; left--) {
-      try { return await this.launch(opts); } catch (e) {
+      try {
+        await this.launch(opts);
+        // pg_ctl на Windows може да приеме стария postmaster.pid за готова база. Вярваме само на истинска връзка.
+        for (const end = Date.now() + 60_000; !(await this.accepts());) {
+          if (Date.now() > end || !(await this.running())) throw new Error(`Базата не приема връзки: ${this.logTail()}`);
+          await sleep(300);
+        }
+        return;
+      } catch (e) {
         if (!left) throw e;
         this.o.log(`${(e as Error).message}. Опитвам пак.`);
         await sleep(3000);
