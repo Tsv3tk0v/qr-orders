@@ -4,7 +4,6 @@ name: Android APK
 on:
   push:
     branches: ['**']
-    tags: ['v*']
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
@@ -68,9 +67,6 @@ jobs:
             for i in 1 2 3; do git pull --rebase origin "$GITHUB_REF_NAME" && git push && break || sleep 5; done; }
       - uses: actions/upload-artifact@v4
         with: { name: qr-orders-device, path: qr-orders-device.apk }
-      - if: env.KEY == 'permanent' && startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with: { files: qr-orders-device.apk }
 
   # Истински Android с истински сървър: приложението само намира сървъра, става киоск с ПИН, тръгва след
   # рестарт на таблета и намира сървъра и след смяна на адреса му.

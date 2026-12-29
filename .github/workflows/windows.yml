@@ -1,9 +1,10 @@
 # MSI за Windows (реш. 24): строи го и го изпробва на истинска Windows машина — инсталация, поръчка, печат,
-# сривове, обновяване, поправка, премахване. От main резултатът отива в Releases.
+# сривове, обновяване, поправка, премахване. От етикет vX.Y.Z резултатът отива в Releases заедно с APK.
 name: Windows MSI
 on:
   push:
     branches: ['**']
+    tags: ['v*']
     paths: ['packaging/windows/**', 'apps/**', 'packages/**', 'db/**', 'pnpm-lock.yaml', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
@@ -24,12 +25,17 @@ jobs:
       - run: pnpm --filter @qr/web build
       - uses: actions/cache@v4
         with: { path: dist-msi/cache, key: "win-deps-${{ hashFiles('packaging/windows/build.ps1') }}" }
-      - name: Строеж на две версии (втората е за проба на обновяването)
+      - name: Версии
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "V1=0.9.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; echo "V2=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
+          else echo "V1=1.0.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; echo "V2=1.1.$GITHUB_RUN_NUMBER" >> $GITHUB_ENV; fi
+      - name: Строеж на две версии (втората е истинската; първата е за проба на обновяването)
         shell: pwsh
         run: |
           try {
-            foreach ($v in '1.0', '1.1') {
-              packaging/windows/build.ps1 -Version "$v.${{ github.run_number }}" *>&1 | Tee-Object -FilePath build.log -Append
+            foreach ($v in $env:V1, $env:V2) {
+              packaging/windows/build.ps1 -Version $v *>&1 | Tee-Object -FilePath build.log -Append
             }
           } catch { $_ | Out-String | Add-Content build.log; throw }
       # Изходът отива направо във файл: през тръба стъпката би чакала и осиротелите процеси на базата.
@@ -43,7 +49,7 @@ jobs:
       - name: Пълен път на Windows
         shell: cmd
         timeout-minutes: 15
-        run: node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-1.0.${{ github.run_number }}.msi dist-msi/QR-Orders-1.1.${{ github.run_number }}.msi > e2e.log 2>&1
+        run: node packaging/windows/test/e2e.mjs dist-msi/QR-Orders-%V1%.msi dist-msi/QR-Orders-%V2%.msi > e2e.log 2>&1
       - if: failure()
         run: node packaging/windows/test/annotate.mjs build.log native.log e2e.log
       - uses: actions/upload-artifact@v4
@@ -51,6 +57,17 @@ jobs:
         with:
           name: qr-orders-msi
           path: |
-            dist-msi/QR-Orders-1.0.${{ github.run_number }}.msi
+            dist-msi/QR-Orders-${{ env.V2 }}.msi
             support.txt
           if-no-files-found: ignore
+      - name: Издаване
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist-msi/QR-Orders-${{ env.V2 }}.msi
+            apps/web/public/app/qr-orders-device.apk
+          fail_on_unmatched_files: true
+          body: |
+            **Компютърът:** QR-Orders-${{ env.V2 }}.msi. **Таблетите:** приложението се сваля от самия компютър („Помощник“ → QR код) или е qr-orders-device.apk тук.
+            Ръководство: docs/INSTALL-WINDOWS.md
